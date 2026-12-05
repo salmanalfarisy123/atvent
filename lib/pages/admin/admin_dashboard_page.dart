@@ -1295,14 +1295,18 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     }
   }
 
-  Color _eventStatusColor(EventPublishStatus status) {
-    switch (status) {
-      case EventPublishStatus.published:
-        return successColor;
-      case EventPublishStatus.draft:
-        return goldColor;
-      case EventPublishStatus.archived:
-        return mutedTextColor;
-    }
+  
+Color _eventStatusColor(EventPublishStatus status) {
+  switch (status) {
+    case EventPublishStatus.published:
+      return successColor;
+    case EventPublishStatus.draft:
+      return goldColor;
+    case EventPublishStatus.cancelled:
+      return mutedTextColor;
+    case EventPublishStatus.completed:
+      return mutedTextColor;
   }
+}
+
 }
