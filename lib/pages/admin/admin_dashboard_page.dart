@@ -774,7 +774,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                       ),
                       SizedBox(height: 10),
                       Text(
-                        'Semua pembayaran sudah diverifikasi',
+                        'Semua pembayaran sudah diverifikasi!',
                         style: TextStyle(
                           color: ivoryColor,
                           fontSize: 15,
