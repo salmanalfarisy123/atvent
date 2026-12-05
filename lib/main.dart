@@ -1,11 +1,13 @@
-
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'constants/app_colors.dart';
 import 'config/supabase_config.dart';
+import 'constants/app_colors.dart';
+import 'models/app_models.dart';
+import 'pages/admin/admin_dashboard_page.dart';
 import 'pages/home_page.dart';
-import 'pages/auth_page.dart';
+import 'pages/partner/partner_dashboard_page.dart';
+import 'services/app_repository.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,16 +25,118 @@ class EventTicketApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final baseTheme = ThemeData.dark(useMaterial3: true);
+
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'ATVENT - Discover Experiences',
-      theme: ThemeData(
-        useMaterial3: true,
+      title: 'ATVENT — Tiket Event',
+      theme: baseTheme.copyWith(
         scaffoldBackgroundColor: backgroundColor,
-        fontFamily: 'Roboto',
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: goldColor,
-          brightness: Brightness.dark,
+        colorScheme: const ColorScheme.dark(
+          primary: goldColor,
+          onPrimary: backgroundColor,
+          secondary: goldColor,
+          onSecondary: backgroundColor,
+          surface: surfaceColor,
+          onSurface: ivoryColor,
+          error: dangerColor,
+          onError: ivoryColor,
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: backgroundColor,
+          foregroundColor: ivoryColor,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          centerTitle: false,
+          titleTextStyle: TextStyle(
+            color: ivoryColor,
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.3,
+          ),
+        ),
+        dividerTheme: const DividerThemeData(
+          color: borderColor,
+          thickness: 1,
+          space: 1,
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: surfaceColor,
+          labelStyle: const TextStyle(color: mutedTextColor, fontSize: 14),
+          hintStyle: const TextStyle(color: subtleTextColor, fontSize: 14),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 15,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: borderColor),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: borderColor),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: goldColor, width: 1.3),
+          ),
+          errorBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: dangerColor),
+          ),
+          focusedErrorBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: dangerColor, width: 1.3),
+          ),
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: goldColor,
+            foregroundColor: backgroundColor,
+            elevation: 0,
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+            textStyle: const TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 14,
+              letterSpacing: 0.2,
+            ),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: ivoryColor,
+            side: const BorderSide(color: borderColor),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+            textStyle: const TextStyle(
+              fontWeight: FontWeight.w500,
+              fontSize: 14,
+            ),
+          ),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(
+            foregroundColor: goldColor,
+            textStyle: const TextStyle(
+              fontWeight: FontWeight.w500,
+              fontSize: 14,
+            ),
+          ),
+        ),
+        snackBarTheme: SnackBarThemeData(
+          backgroundColor: surfaceElevatedColor,
+          contentTextStyle: const TextStyle(color: ivoryColor, fontSize: 13),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: const BorderSide(color: borderColor),
+          ),
         ),
       ),
       home: const AuthGate(),
@@ -40,23 +144,214 @@ class EventTicketApp extends StatelessWidget {
   }
 }
 
-class AuthGate extends StatelessWidget {
+class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
+
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  bool _recoveryDialogOpen = false;
+
+  void _showNewPasswordDialog() {
+    if (_recoveryDialogOpen) return;
+    _recoveryDialogOpen = true;
+
+    final newPassCtrl = TextEditingController();
+    final confirmPassCtrl = TextEditingController();
+    var saving = false;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: surfaceColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: borderColor),
+          ),
+          title: const Text(
+            'Buat Password Baru',
+            style: TextStyle(color: ivoryColor, fontWeight: FontWeight.w600),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Masukkan password baru untuk akun ATVENT kamu.',
+                style: TextStyle(color: mutedTextColor, fontSize: 13),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: newPassCtrl,
+                obscureText: true,
+                style: const TextStyle(color: ivoryColor),
+                decoration: const InputDecoration(labelText: 'Password Baru'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: confirmPassCtrl,
+                obscureText: true,
+                style: const TextStyle(color: ivoryColor),
+                decoration: const InputDecoration(
+                  labelText: 'Konfirmasi Password',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving
+                  ? null
+                  : () {
+                      Navigator.pop(dialogCtx);
+                    },
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final pass = newPassCtrl.text;
+                      if (pass.length < 6) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Password minimal 6 karakter.'),
+                          ),
+                        );
+                        return;
+                      }
+                      if (pass != confirmPassCtrl.text) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Konfirmasi password tidak cocok.'),
+                          ),
+                        );
+                        return;
+                      }
+
+                      setDialogState(() => saving = true);
+                      try {
+                        await Supabase.instance.client.auth.updateUser(
+                          UserAttributes(password: pass),
+                        );
+                        if (!mounted) return;
+                        if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Password berhasil diperbarui.'),
+                          ),
+                        );
+                      } catch (e) {
+                        if (!mounted) return;
+                        setDialogState(() => saving = false);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Gagal mengubah password: $e'),
+                          ),
+                        );
+                      }
+                    },
+              child: Text(saving ? 'Menyimpan...' : 'Simpan Password'),
+            ),
+          ],
+        ),
+      ),
+    ).whenComplete(() {
+      _recoveryDialogOpen = false;
+      newPassCtrl.dispose();
+      confirmPassCtrl.dispose();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final supabase = Supabase.instance.client;
+    final repo = AppRepository.instance;
 
     return StreamBuilder<AuthState>(
       stream: supabase.auth.onAuthStateChange,
+      initialData: AuthState(
+        AuthChangeEvent.initialSession,
+        supabase.auth.currentSession,
+      ),
       builder: (context, snapshot) {
-        final session = supabase.auth.currentSession;
-
-        if (session != null) {
-          return const HomePage();
+        if (snapshot.data?.event == AuthChangeEvent.passwordRecovery) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _showNewPasswordDialog();
+          });
         }
 
-        return const AuthPage();
+        final session = snapshot.data?.session;
+
+        return AnimatedBuilder(
+          animation: repo,
+          builder: (context, _) {
+            // Tampilan awal selalu mengarah ke Dashboard Utama (HomePage)
+            // meskipun belum login; jika login/demo sebagai Admin/Partner,
+            // langsung diarahkan ke portal masing-masing.
+            if (session == null && repo.demoRoleOverride == null) {
+              return const HomePage(key: ValueKey('guest-home'));
+            }
+
+            return _RoleRouter(
+              key: ValueKey('router-${session?.user.id ?? "demo"}'),
+              hasSession: session != null,
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _RoleRouter extends StatefulWidget {
+  final bool hasSession;
+
+  const _RoleRouter({super.key, required this.hasSession});
+
+  @override
+  State<_RoleRouter> createState() => _RoleRouterState();
+}
+
+class _RoleRouterState extends State<_RoleRouter> {
+  @override
+  void initState() {
+    super.initState();
+    final repo = AppRepository.instance;
+    if (widget.hasSession && !repo.isInitialized) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        repo.initializeForSession();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = AppRepository.instance;
+
+    return AnimatedBuilder(
+      animation: repo,
+      builder: (context, _) {
+        if (widget.hasSession && !repo.isInitialized && repo.isSyncing) {
+          return const Scaffold(
+            backgroundColor: backgroundColor,
+            body: Center(
+              child: CircularProgressIndicator(color: goldColor),
+            ),
+          );
+        }
+
+        switch (repo.activeRole) {
+          case UserRole.admin:
+            return const AdminDashboardPage(key: ValueKey('admin-portal'));
+          case UserRole.partner:
+            return const PartnerDashboardPage(key: ValueKey('partner-portal'));
+          case UserRole.buyer:
+            return const HomePage(key: ValueKey('buyer-portal'));
+        }
       },
     );
   }

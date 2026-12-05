@@ -1,17 +1,22 @@
-
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../models/event_data.dart';
 import '../constants/app_colors.dart';
+import '../models/app_models.dart';
+import '../models/event_data.dart';
+import '../services/app_repository.dart';
+import '../utils/formatters.dart';
 import 'payment_page.dart';
 
 class CheckoutPage extends StatefulWidget {
   final EventData event;
+  final TicketType ticketType;
   final int quantity;
 
   const CheckoutPage({
     super.key,
     required this.event,
+    required this.ticketType,
     required this.quantity,
   });
 
@@ -22,24 +27,28 @@ class CheckoutPage extends StatefulWidget {
 class _CheckoutPageState extends State<CheckoutPage> {
   final _formKey = GlobalKey<FormState>();
 
-  final nameController = TextEditingController();
-  final emailController = TextEditingController();
-  final phoneController = TextEditingController();
+  late final TextEditingController nameController;
+  late final TextEditingController emailController;
+  late final TextEditingController phoneController;
 
-  int get ticketPrice {
-    return int.parse(
-      widget.event.price.replaceAll(RegExp(r'[^0-9]'), ''),
-    );
+  @override
+  void initState() {
+    super.initState();
+    final repoProfile = AppRepository.instance.currentUserProfile;
+    final user = Supabase.instance.client.auth.currentUser;
+    final fullName = repoProfile?.fullName ??
+        user?.userMetadata?['full_name']?.toString() ??
+        '';
+    final email = repoProfile?.email ?? user?.email ?? '';
+    final phone = repoProfile?.phone ?? '';
+
+    nameController = TextEditingController(text: fullName);
+    emailController = TextEditingController(text: email);
+    phoneController = TextEditingController(text: phone);
   }
 
+  int get ticketPrice => widget.ticketType.price;
   int get totalPrice => ticketPrice * widget.quantity;
-
-  String formatRupiah(int value) {
-    return 'Rp ${value.toString().replaceAllMapped(
-      RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-      (match) => '${match[1]}.',
-    )}';
-  }
 
   @override
   void dispose() {
@@ -56,6 +65,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
         MaterialPageRoute(
           builder: (context) => PaymentPage(
             event: widget.event,
+            ticketType: widget.ticketType,
             quantity: widget.quantity,
             buyerName: nameController.text.trim(),
             buyerEmail: emailController.text.trim(),
@@ -66,7 +76,67 @@ class _CheckoutPageState extends State<CheckoutPage> {
     }
   }
 
-  Widget buildInput({
+  Widget _stepIndicator() {
+    return Row(
+      children: [
+        _stepItem('1', 'Tiket', false, completed: true),
+        const Expanded(child: Divider()),
+        _stepItem('2', 'Pemesan', true),
+        const Expanded(child: Divider()),
+        _stepItem('3', 'Bayar', false),
+      ],
+    );
+  }
+
+  Widget _stepItem(
+    String num,
+    String label,
+    bool active, {
+    bool completed = false,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 24,
+          height: 24,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active
+                ? goldColor
+                : completed
+                    ? goldColor.withValues(alpha: 0.2)
+                    : surfaceColor,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: (active || completed) ? goldColor : borderColor,
+            ),
+          ),
+          child: completed
+              ? const Icon(Icons.check, size: 14, color: goldColor)
+              : Text(
+                  num,
+                  style: TextStyle(
+                    color: active ? backgroundColor : mutedTextColor,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          label,
+          style: TextStyle(
+            color: active ? ivoryColor : mutedTextColor,
+            fontSize: 13,
+            fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInput({
     required String label,
     required String hint,
     required TextEditingController controller,
@@ -80,10 +150,11 @@ class _CheckoutPageState extends State<CheckoutPage> {
           label,
           style: const TextStyle(
             color: ivoryColor,
-            fontWeight: FontWeight.w600,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         TextFormField(
           controller: controller,
           keyboardType: keyboardType,
@@ -91,15 +162,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
           style: const TextStyle(color: ivoryColor),
           decoration: InputDecoration(
             hintText: hint,
-            hintStyle: TextStyle(color: Colors.grey.shade600),
-            filled: true,
-            fillColor: surfaceColor,
-            contentPadding: const EdgeInsets.all(16),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
-            errorStyle: const TextStyle(color: Colors.redAccent),
           ),
         ),
       ],
@@ -108,212 +170,238 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isCompact = MediaQuery.of(context).size.width < 760;
+
     return Scaffold(
       backgroundColor: backgroundColor,
       appBar: AppBar(
-        backgroundColor: backgroundColor,
-        foregroundColor: ivoryColor,
-        elevation: 0,
-        title: const Text('Checkout'),
+        title: const Text('Data Pemesan'),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(),
+        ),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 900),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(
+          horizontal: isCompact ? 16 : 32,
+          vertical: 24,
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 940),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Data Pemesan',
-                  style: TextStyle(
-                    color: ivoryColor,
-                    fontSize: 26,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Lengkapi data untuk melanjutkan pemesanan tiket.',
-                  style: TextStyle(color: Colors.grey.shade400),
-                ),
-                const SizedBox(height: 28),
-
-                Form(
-                  key: _formKey,
-                  child: Column(
-                    children: [
-                      buildInput(
-                        label: 'Nama Lengkap',
-                        hint: 'Masukkan nama lengkap',
-                        controller: nameController,
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Nama lengkap wajib diisi';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 20),
-
-                      buildInput(
-                        label: 'Email',
-                        hint: 'contoh@email.com',
-                        controller: emailController,
-                        keyboardType: TextInputType.emailAddress,
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Email wajib diisi';
-                          }
-                          if (!RegExp(
-                            r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-                          ).hasMatch(value.trim())) {
-                            return 'Format email tidak valid';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 20),
-
-                      buildInput(
-                        label: 'Nomor WhatsApp',
-                        hint: '08xxxxxxxxxx',
-                        controller: phoneController,
-                        keyboardType: TextInputType.phone,
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Nomor WhatsApp wajib diisi';
-                          }
-                          if (!RegExp(r'^[0-9+]{9,16}$')
-                              .hasMatch(value.trim())) {
-                            return 'Nomor WhatsApp tidak valid';
-                          }
-                          return null;
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 32),
-
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: surfaceColor,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.08),
-                    ),
-                  ),
-                  child: Column(
+                _stepIndicator(),
+                const SizedBox(height: 24),
+                if (isCompact) ...[
+                  _buildFormCard(),
+                  const SizedBox(height: 16),
+                  _buildSummaryCard(),
+                ] else
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Ringkasan Pesanan',
-                        style: TextStyle(
-                          color: ivoryColor,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Text(
-                        widget.event.title,
-                        style: const TextStyle(
-                          color: ivoryColor,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Harga tiket',
-                            style: TextStyle(color: Colors.grey.shade400),
-                          ),
-                          Text(
-                            formatRupiah(ticketPrice),
-                            style: const TextStyle(color: ivoryColor),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Jumlah tiket',
-                            style: TextStyle(color: Colors.grey.shade400),
-                          ),
-                          Text(
-                            '${widget.quantity} tiket',
-                            style: const TextStyle(color: ivoryColor),
-                          ),
-                        ],
-                      ),
-
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 18),
-                        child: Divider(color: Colors.white24),
-                      ),
-
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Total Pembayaran',
-                            style: TextStyle(
-                              color: ivoryColor,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            formatRupiah(totalPrice),
-                            style: const TextStyle(
-                              color: goldColor,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
+                      Expanded(flex: 7, child: _buildFormCard()),
+                      const SizedBox(width: 24),
+                      Expanded(flex: 5, child: _buildSummaryCard()),
                     ],
                   ),
-                ),
-
-                const SizedBox(height: 28),
-
-                SizedBox(
-                  width: double.infinity,
-                  height: 54,
-                  child: ElevatedButton(
-                    onPressed: submitCheckout,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: goldColor,
-                      foregroundColor: backgroundColor,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: const Text(
-                      'Lanjutkan ke Pembayaran',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildFormCard() {
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor),
+      ),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Informasi Pemesan',
+              style: TextStyle(
+                color: ivoryColor,
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'E-tiket dan konfirmasi pesanan akan dikirim ke kontak ini.',
+              style: TextStyle(color: mutedTextColor, fontSize: 13),
+            ),
+            const SizedBox(height: 20),
+            _buildInput(
+              label: 'Nama lengkap',
+              hint: 'Masukkan nama sesuai identitas',
+              controller: nameController,
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Nama lengkap wajib diisi';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 16),
+            _buildInput(
+              label: 'Email',
+              hint: 'nama@email.com',
+              controller: emailController,
+              keyboardType: TextInputType.emailAddress,
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Email wajib diisi';
+                }
+                if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                    .hasMatch(value.trim())) {
+                  return 'Format email tidak valid';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 16),
+            _buildInput(
+              label: 'Nomor WhatsApp',
+              hint: '08xxxxxxxxxx',
+              controller: phoneController,
+              keyboardType: TextInputType.phone,
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Nomor WhatsApp wajib diisi';
+                }
+                if (!RegExp(r'^[0-9+]{9,16}$').hasMatch(value.trim())) {
+                  return 'Nomor WhatsApp tidak valid';
+                }
+                return null;
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSummaryCard() {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Ringkasan Pesanan',
+            style: TextStyle(
+              color: ivoryColor,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            widget.event.title,
+            style: const TextStyle(
+              color: ivoryColor,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${widget.event.date} • ${widget.event.location}',
+            style: const TextStyle(color: mutedTextColor, fontSize: 12.5),
+          ),
+          const SizedBox(height: 16),
+          const Divider(),
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Jenis tiket',
+                style: TextStyle(color: mutedTextColor, fontSize: 13.5),
+              ),
+              Text(
+                widget.ticketType.name,
+                style: const TextStyle(color: ivoryColor, fontSize: 13.5),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Harga tiket',
+                style: TextStyle(color: mutedTextColor, fontSize: 13.5),
+              ),
+              Text(
+                formatRupiah(ticketPrice),
+                style: const TextStyle(color: ivoryColor, fontSize: 13.5),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Jumlah tiket',
+                style: TextStyle(color: mutedTextColor, fontSize: 13.5),
+              ),
+              Text(
+                '${widget.quantity} tiket',
+                style: const TextStyle(color: ivoryColor, fontSize: 13.5),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const Divider(),
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Total pembayaran',
+                style: TextStyle(
+                  color: ivoryColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                formatRupiah(totalPrice),
+                style: const TextStyle(
+                  color: goldColor,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: ElevatedButton(
+              onPressed: submitCheckout,
+              child: const Text('Lanjut ke Pembayaran'),
+            ),
+          ),
+        ],
       ),
     );
   }
