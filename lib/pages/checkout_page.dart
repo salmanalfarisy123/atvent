@@ -12,12 +12,14 @@ class CheckoutPage extends StatefulWidget {
   final EventData event;
   final TicketType ticketType;
   final int quantity;
+  final Map<TicketType, int>? selectedItems;
 
   const CheckoutPage({
     super.key,
     required this.event,
     required this.ticketType,
     required this.quantity,
+    this.selectedItems,
   });
 
   @override
@@ -47,8 +49,13 @@ class _CheckoutPageState extends State<CheckoutPage> {
     phoneController = TextEditingController(text: phone);
   }
 
-  int get ticketPrice => widget.ticketType.price;
-  int get totalPrice => ticketPrice * widget.quantity;
+  Map<TicketType, int> get itemsMap =>
+      (widget.selectedItems != null && widget.selectedItems!.isNotEmpty)
+          ? widget.selectedItems!
+          : {widget.ticketType: widget.quantity};
+
+  int get totalPrice => itemsMap.entries
+      .fold<int>(0, (sum, e) => sum + (e.key.price * e.value));
 
   @override
   void dispose() {
@@ -67,6 +74,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
             event: widget.event,
             ticketType: widget.ticketType,
             quantity: widget.quantity,
+            selectedItems: itemsMap,
             buyerName: nameController.text.trim(),
             buyerEmail: emailController.text.trim(),
             buyerPhone: phoneController.text.trim(),
@@ -328,46 +336,23 @@ class _CheckoutPageState extends State<CheckoutPage> {
           const SizedBox(height: 16),
           const Divider(),
           const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Jenis tiket',
-                style: TextStyle(color: mutedTextColor, fontSize: 13.5),
+          ...itemsMap.entries.map(
+            (e) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '${e.value}x ${e.key.name}',
+                    style: const TextStyle(color: mutedTextColor, fontSize: 13.5),
+                  ),
+                  Text(
+                    formatRupiah(e.key.price * e.value),
+                    style: const TextStyle(color: ivoryColor, fontSize: 13.5),
+                  ),
+                ],
               ),
-              Text(
-                widget.ticketType.name,
-                style: const TextStyle(color: ivoryColor, fontSize: 13.5),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Harga tiket',
-                style: TextStyle(color: mutedTextColor, fontSize: 13.5),
-              ),
-              Text(
-                formatRupiah(ticketPrice),
-                style: const TextStyle(color: ivoryColor, fontSize: 13.5),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Jumlah tiket',
-                style: TextStyle(color: mutedTextColor, fontSize: 13.5),
-              ),
-              Text(
-                '${widget.quantity} tiket',
-                style: const TextStyle(color: ivoryColor, fontSize: 13.5),
-              ),
-            ],
+            ),
           ),
           const SizedBox(height: 14),
           const Divider(),

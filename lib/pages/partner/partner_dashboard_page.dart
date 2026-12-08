@@ -9,6 +9,7 @@ import '../../models/event_data.dart';
 import '../../services/app_repository.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/dashboard_shell.dart';
+import '../../widgets/event_poster_image.dart';
 
 class PartnerDashboardPage extends StatefulWidget {
   const PartnerDashboardPage({super.key});
@@ -187,8 +188,11 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
   ) {
     final paidOrders =
         myOrders.where((o) => o.status == OrderStatus.paid).toList();
-    final revenue = paidOrders.fold<int>(0, (s, o) => s + o.totalAmount);
+    final grossRevenue = paidOrders.fold<int>(0, (s, o) => s + o.totalAmount);
     final totalSold = myEvents.fold<int>(0, (s, e) => s + e.totalSold);
+    final qualifiesForFee = totalSold >= 1000;
+    final platformFee = qualifiesForFee ? (grossRevenue * 0.05).round() : 0;
+    final netRevenue = grossRevenue - platformFee;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -260,10 +264,12 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
                         '${paidOrders.length} lunas',
                       ),
                       _statCard(
-                        'Pendapatan',
-                        formatRupiah(revenue),
+                        'Pendapatan Bersih',
+                        formatRupiah(netRevenue),
                         Icons.payments_outlined,
-                        'Terverifikasi Admin',
+                        qualifiesForFee
+                            ? 'Sudah dipotong fee 5% (${formatRupiah(platformFee)})'
+                            : 'Fee 5% berlaku mulai 1.000 tiket ($totalSold/1.000)',
                         highlight: true,
                       ),
                     ],
@@ -271,6 +277,8 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
                 },
               ),
               const SizedBox(height: 22),
+              _buildRevenueChartCard(myEvents, paidOrders),
+              const SizedBox(height: 16),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(20),
@@ -302,6 +310,15 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
                           padding: const EdgeInsets.only(bottom: 12),
                           child: Row(
                             children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: SizedBox(
+                                  width: 64,
+                                  height: 48,
+                                  child: EventPosterImage(event: e),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -395,79 +412,101 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: borderColor),
                     ),
-                    child: Column(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            _statusPill(e.category, goldColor),
-                            const SizedBox(width: 8),
-                            _statusPill(
-                              e.status.label,
-                              e.status == EventPublishStatus.published
-                                  ? successColor
-                                  : mutedTextColor,
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            width: 110,
+                            height: 84,
+                            decoration: BoxDecoration(
+                              border: Border.all(color: borderColor),
+                              borderRadius: BorderRadius.circular(10),
                             ),
-                            const Spacer(),
-                            IconButton(
-                              tooltip: 'Edit Event',
-                              onPressed: () =>
-                                  _openEventForm(repo, partner, existing: e),
-                              icon: const Icon(
-                                Icons.edit_outlined,
-                                color: goldColor,
-                                size: 20,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          e.title,
-                          style: const TextStyle(
-                            color: ivoryColor,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
+                            child: EventPosterImage(event: e),
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${e.date} • ${e.location}',
-                          style: const TextStyle(
-                            color: mutedTextColor,
-                            fontSize: 13,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 8,
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                setState(() {
-                                  _selectedEventIdForTickets = e.id;
-                                  _selectedTab = 2;
-                                });
-                              },
-                              icon: const Icon(
-                                Icons.confirmation_number_outlined,
-                                size: 16,
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  _statusPill(e.category, goldColor),
+                                  const SizedBox(width: 8),
+                                  _statusPill(
+                                    e.status.label,
+                                    e.status == EventPublishStatus.published
+                                        ? successColor
+                                        : mutedTextColor,
+                                  ),
+                                  const Spacer(),
+                                  IconButton(
+                                    tooltip: 'Edit Event',
+                                    onPressed: () => _openEventForm(
+                                      repo,
+                                      partner,
+                                      existing: e,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      color: goldColor,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              label: Text(
-                                'Atur Tiket (${e.ticketTypes.length})',
-                              ),
-                            ),
-                            if (partner?.status == PartnerStatus.approved &&
-                                e.status != EventPublishStatus.published)
-                              ElevatedButton(
-                                onPressed: () => repo.updateEventStatus(
-                                  e.id,
-                                  EventPublishStatus.published,
+                              const SizedBox(height: 6),
+                              Text(
+                                e.title,
+                                style: const TextStyle(
+                                  color: ivoryColor,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                                child: const Text('Publikasikan'),
                               ),
-                          ],
+                              const SizedBox(height: 4),
+                              Text(
+                                '${e.date} • ${e.location}',
+                                style: const TextStyle(
+                                  color: mutedTextColor,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 12,
+                                runSpacing: 8,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: () {
+                                      setState(() {
+                                        _selectedEventIdForTickets = e.id;
+                                        _selectedTab = 2;
+                                      });
+                                    },
+                                    icon: const Icon(
+                                      Icons.confirmation_number_outlined,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      'Atur Tiket (${e.ticketTypes.length})',
+                                    ),
+                                  ),
+                                  if (e.status == EventPublishStatus.draft)
+                                    const Text(
+                                      'Menunggu verifikasi Admin untuk dipublikasikan',
+                                      style: TextStyle(
+                                        color: goldColor,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -488,21 +527,37 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     final dateCtrl =
         TextEditingController(text: existing?.date ?? '25 Dec 2026');
-    final locationCtrl = TextEditingController(text: existing?.location ?? '');
-    final descCtrl = TextEditingController(text: existing?.description ?? '');
-    final imageCtrl = TextEditingController(text: existing?.imageUrl ?? '');
-    final priceCtrl = TextEditingController(
-      text: (existing?.numericPrice ?? 150000).toString(),
+    final existingCity = existing?.location ?? 'Jakarta';
+    final isExistingJabodetabek = jabodetabekCities.any(
+      (c) => c.toLowerCase() == existingCity.toLowerCase(),
     );
-    final quotaCtrl = TextEditingController(text: '100');
+    var selectedCityOption = isExistingJabodetabek
+        ? jabodetabekCities.firstWhere(
+            (c) => c.toLowerCase() == existingCity.toLowerCase(),
+          )
+        : 'Diluar Jabodetabek';
+    final customCityCtrl = TextEditingController(
+      text: isExistingJabodetabek ? '' : existingCity,
+    );
+    final addressCtrl = TextEditingController(text: existing?.address ?? '');
+    final descCtrl = TextEditingController(text: existing?.description ?? '');
 
     var selectedCategory =
         existing?.category ?? categories.where((c) => c != 'Semua').first;
-    final canPublish = partner?.status == PartnerStatus.approved;
-    var selectedStatus = existing?.status ??
-        (canPublish ? EventPublishStatus.published : EventPublishStatus.draft);
+    var selectedInterest =
+        (existing?.interest.isNotEmpty == true) ? existing!.interest : 'Umum';
+    var posterUrl = existing?.imageUrl ?? '';
     var isUploadingPoster = false;
     String? uploadedFileName;
+    Uint8List? uploadedPosterBytes;
+
+    final draftTicketRows = <Map<String, TextEditingController>>[
+      {
+        'name': TextEditingController(text: 'Regular'),
+        'price': TextEditingController(text: '100000'),
+        'quota': TextEditingController(text: '100'),
+      },
+    ];
 
     await showDialog<void>(
       context: context,
@@ -551,6 +606,25 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
                     },
                   ),
                   const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedInterest,
+                    dropdownColor: surfaceElevatedColor,
+                    style: const TextStyle(color: ivoryColor),
+                    decoration: const InputDecoration(
+                      labelText: 'Minat / Topik (What are you into?)',
+                    ),
+                    items: ['Umum', ...interests.where((i) => i != 'Semua')]
+                        .map(
+                          (i) => DropdownMenuItem(value: i, child: Text(i)),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        setDialogState(() => selectedInterest = v);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: dateCtrl,
                     style: const TextStyle(color: ivoryColor),
@@ -559,10 +633,41 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  TextField(
-                    controller: locationCtrl,
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedCityOption,
+                    dropdownColor: surfaceElevatedColor,
                     style: const TextStyle(color: ivoryColor),
-                    decoration: const InputDecoration(labelText: 'Lokasi'),
+                    decoration: const InputDecoration(labelText: 'Kota Event'),
+                    items: [...jabodetabekCities, 'Diluar Jabodetabek']
+                        .map(
+                          (c) => DropdownMenuItem(value: c, child: Text(c)),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        setDialogState(() => selectedCityOption = v);
+                      }
+                    },
+                  ),
+                  if (selectedCityOption == 'Diluar Jabodetabek') ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: customCityCtrl,
+                      style: const TextStyle(color: ivoryColor),
+                      decoration: const InputDecoration(
+                        labelText: 'Nama Kota (Diluar Jabodetabek)',
+                        hintText: 'Contoh: Bandung, Surabaya, Bali',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: addressCtrl,
+                    style: const TextStyle(color: ivoryColor),
+                    decoration: const InputDecoration(
+                      labelText: 'Lokasi / Venue Spesifik',
+                      hintText: 'Contoh: Jakarta Convention Center, Senayan',
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -572,15 +677,50 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
                     decoration: const InputDecoration(labelText: 'Deskripsi'),
                   ),
                   const SizedBox(height: 12),
-                  TextField(
-                    controller: imageCtrl,
-                    style: const TextStyle(color: ivoryColor),
-                    decoration: const InputDecoration(
-                      labelText: 'URL / Path Poster (opsional)',
-                      hintText: 'https://... atau assets/images/nama.png',
+                  const Text(
+                    'Poster Event (Upload File)',
+                    style: TextStyle(
+                      color: ivoryColor,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                   const SizedBox(height: 8),
+                  if (uploadedPosterBytes != null || posterUrl.isNotEmpty) ...[
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: SizedBox(
+                        height: 120,
+                        width: double.infinity,
+                        child: uploadedPosterBytes != null
+                            ? Image.memory(
+                                uploadedPosterBytes!,
+                                fit: BoxFit.cover,
+                              )
+                            : EventPosterImage(
+                                event: EventData(
+                                  title: titleCtrl.text.trim(),
+                                  category: selectedCategory,
+                                  date: dateCtrl.text.trim(),
+                                  location:
+                                      selectedCityOption == 'Diluar Jabodetabek'
+                                          ? customCityCtrl.text.trim()
+                                          : selectedCityOption,
+                                  price: 'Rp 0',
+                                  description: '',
+                                  imageUrl: posterUrl,
+                                  icon: EventData.iconForCategory(
+                                    selectedCategory,
+                                  ),
+                                  colors: EventData.colorsForCategory(
+                                    selectedCategory,
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   Row(
                     children: [
                       OutlinedButton.icon(
@@ -602,6 +742,7 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
                                 setDialogState(() {
                                   isUploadingPoster = true;
                                   uploadedFileName = file.name;
+                                  uploadedPosterBytes = file.bytes;
                                 });
                                 final url = await repo.uploadFileToBucket(
                                   bucket: 'event-posters',
@@ -611,14 +752,14 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
                                 setDialogState(() {
                                   isUploadingPoster = false;
                                   if (url != null) {
-                                    imageCtrl.text = url;
+                                    posterUrl = url;
                                   }
                                 });
                                 if (url == null && context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
                                       content: Text(
-                                        'Upload ke Supabase Storage membutuhkan login Partner & bucket event-posters aktif.',
+                                        'Poster dipilih secara lokal (upload Supabase membutuhkan login Partner).',
                                       ),
                                     ),
                                   );
@@ -636,7 +777,7 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
                         label: Text(
                           isUploadingPoster
                               ? 'Mengunggah...'
-                              : 'Upload Poster ke Supabase',
+                              : 'Pilih & Upload Poster',
                         ),
                       ),
                       if (uploadedFileName != null) ...[
@@ -656,60 +797,119 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
                     ],
                   ),
                   if (existing == null) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 16),
                     Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Expanded(
-                          child: TextField(
-                            controller: priceCtrl,
-                            keyboardType: TextInputType.number,
-                            style: const TextStyle(color: ivoryColor),
-                            decoration: const InputDecoration(
-                              labelText: 'Harga Tiket Awal (Rp)',
-                            ),
+                        const Text(
+                          'Jenis Tiket',
+                          style: TextStyle(
+                            color: ivoryColor,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: quotaCtrl,
-                            keyboardType: TextInputType.number,
-                            style: const TextStyle(color: ivoryColor),
-                            decoration: const InputDecoration(
-                              labelText: 'Kuota Awal',
-                            ),
-                          ),
+                        TextButton.icon(
+                          onPressed: () {
+                            setDialogState(() {
+                              draftTicketRows.add({
+                                'name': TextEditingController(text: 'VIP'),
+                                'price': TextEditingController(text: '250000'),
+                                'quota': TextEditingController(text: '50'),
+                              });
+                            });
+                          },
+                          icon: const Icon(Icons.add, size: 16),
+                          label: const Text('Tambah Jenis'),
                         ),
                       ],
                     ),
-                  ],
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<EventPublishStatus>(
-                    initialValue: selectedStatus,
-                    dropdownColor: surfaceElevatedColor,
-                    style: const TextStyle(color: ivoryColor),
-                    decoration:
-                        const InputDecoration(labelText: 'Status Publikasi'),
-                    items: EventPublishStatus.values
-                        .map(
-                          (s) => DropdownMenuItem(
-                            value: s,
-                            enabled: s != EventPublishStatus.published ||
-                                canPublish,
-                            child: Text(
-                              s == EventPublishStatus.published && !canPublish
-                                  ? '${s.label} (Perlu persetujuan Admin)'
-                                  : s.label,
+                    ...List.generate(draftTicketRows.length, (idx) {
+                      final row = draftTicketRows[idx];
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: backgroundColor,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: borderColor),
+                        ),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: row['name'],
+                                    style: const TextStyle(
+                                      color: ivoryColor,
+                                      fontSize: 13,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Nama Tiket',
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ),
+                                if (draftTicketRows.length > 1)
+                                  IconButton(
+                                    onPressed: () {
+                                      setDialogState(() {
+                                        draftTicketRows.removeAt(idx);
+                                      });
+                                    },
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      color: dangerColor,
+                                      size: 18,
+                                    ),
+                                  ),
+                              ],
                             ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setDialogState(() => selectedStatus = v);
-                      }
-                    },
-                  ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: row['price'],
+                                    keyboardType: TextInputType.number,
+                                    style: const TextStyle(
+                                      color: ivoryColor,
+                                      fontSize: 13,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Harga (Rp)',
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextField(
+                                    controller: row['quota'],
+                                    keyboardType: TextInputType.number,
+                                    style: const TextStyle(
+                                      color: ivoryColor,
+                                      fontSize: 13,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Kuota',
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Event baru otomatis berstatus Draft dan menunggu persetujuan Admin sebelum tayang.',
+                      style: TextStyle(color: goldColor, fontSize: 12),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -721,23 +921,46 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
             ),
             ElevatedButton(
               onPressed: () async {
-                if (titleCtrl.text.trim().isEmpty ||
-                    locationCtrl.text.trim().isEmpty) {
+                final resolvedCity = selectedCityOption == 'Diluar Jabodetabek'
+                    ? customCityCtrl.text.trim()
+                    : selectedCityOption;
+                if (titleCtrl.text.trim().isEmpty || resolvedCity.isEmpty) {
                   return;
                 }
+                final ticketTypes = existing == null
+                    ? draftTicketRows
+                        .where(
+                          (r) => r['name']!.text.trim().isNotEmpty,
+                        )
+                        .map(
+                          (r) => TicketType(
+                            id: '',
+                            eventId: '',
+                            name: r['name']!.text.trim(),
+                            description: 'Tiket ${r['name']!.text.trim()}',
+                            price: int.tryParse(r['price']!.text.trim()) ??
+                                100000,
+                            quota:
+                                int.tryParse(r['quota']!.text.trim()) ?? 100,
+                          ),
+                        )
+                        .toList()
+                    : null;
+
                 await repo.saveEvent(
                   eventId: existing?.id,
                   title: titleCtrl.text.trim(),
                   category: selectedCategory,
+                  interest:
+                      selectedInterest == 'Umum' ? '' : selectedInterest,
                   date: dateCtrl.text.trim(),
-                  location: locationCtrl.text.trim(),
+                  location: resolvedCity,
+                  address: addressCtrl.text.trim(),
                   description: descCtrl.text.trim(),
-                  imageUrl: imageCtrl.text.trim(),
-                  status: selectedStatus,
-                  defaultTicketPrice:
-                      int.tryParse(priceCtrl.text.trim()) ?? 100000,
-                  defaultTicketQuota:
-                      int.tryParse(quotaCtrl.text.trim()) ?? 100,
+                  imageUrl: posterUrl,
+                  posterBytes: uploadedPosterBytes,
+                  status: existing?.status ?? EventPublishStatus.draft,
+                  initialTicketTypes: ticketTypes,
                 );
                 if (dialogCtx.mounted) Navigator.pop(dialogCtx);
               },
@@ -1154,7 +1377,30 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
                         ),
                         const SizedBox(width: 10),
                         ElevatedButton.icon(
-                          onPressed: () => repo.toggleTicketCheckIn(t.id),
+                          onPressed: () async {
+                            try {
+                              await repo.toggleTicketCheckIn(t.id);
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    !t.isCheckedIn
+                                        ? 'Peserta ${t.holderName} berhasil check-in.'
+                                        : 'Check-in ${t.holderName} dibatalkan.',
+                                  ),
+                                ),
+                              );
+                            } catch (e) {
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Gagal memperbarui status check-in di database: $e',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
                           style: ElevatedButton.styleFrom(
                             backgroundColor:
                                 t.isCheckedIn ? successColor : goldColor,
@@ -1181,6 +1427,129 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
     );
   }
 
+  Widget _buildRevenueChartCard(
+    List<EventData> myEvents,
+    List<OrderRecord> paidOrders,
+  ) {
+    final eventRevenues = myEvents.map((e) {
+      final rev = paidOrders
+          .where((o) => o.eventId == e.id)
+          .fold<int>(0, (s, o) => s + o.totalAmount);
+      return MapEntry(e.title, rev);
+    }).toList();
+
+    final maxRev = eventRevenues.isEmpty
+        ? 1
+        : eventRevenues
+            .map((e) => e.value)
+            .reduce((a, b) => a > b ? a : b)
+            .clamp(1, 999999999);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Grafik Pendapatan Partner',
+                style: TextStyle(
+                  color: ivoryColor,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                'Per Event',
+                style: TextStyle(color: goldColor, fontSize: 12.5),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (eventRevenues.isEmpty)
+            const Text(
+              'Belum ada data pendapatan event.',
+              style: TextStyle(color: mutedTextColor, fontSize: 13),
+            )
+          else
+            SizedBox(
+              height: 170,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: eventRevenues.take(6).map((entry) {
+                  final ratio = (entry.value / maxRev).clamp(0.06, 1.0);
+                  return Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Text(
+                            formatRupiah(entry.value),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: goldColor,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: FractionallySizedBox(
+                                heightFactor: ratio,
+                                child: Container(
+                                  width: 28,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        goldColor,
+                                        goldColor.withValues(alpha: 0.45),
+                                      ],
+                                    ),
+                                    borderRadius: const BorderRadius.vertical(
+                                      top: Radius.circular(6),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            entry.key,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: mutedTextColor,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   // 6. SALES ANALYTICS
   Widget _buildSalesAnalytics(
     List<EventData> myEvents,
@@ -1188,8 +1557,12 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
   ) {
     final paidOrders =
         myOrders.where((o) => o.status == OrderStatus.paid).toList();
-    final totalRevenue =
+    final grossRevenue =
         paidOrders.fold<int>(0, (sum, o) => sum + o.totalAmount);
+    final totalSold = myEvents.fold<int>(0, (s, e) => s + e.totalSold);
+    final qualifiesForFee = totalSold >= 1000;
+    final platformFee = qualifiesForFee ? (grossRevenue * 0.05).round() : 0;
+    final netRevenue = grossRevenue - platformFee;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -1209,9 +1582,15 @@ class _PartnerDashboardPageState extends State<PartnerDashboardPage> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Total pendapatan terverifikasi: ${formatRupiah(totalRevenue)}',
-                style: const TextStyle(color: goldColor, fontSize: 14, fontWeight: FontWeight.w600),
+                'Pendapatan Kotor: ${formatRupiah(grossRevenue)} • Potongan 5% (>= 1.000 tiket): ${formatRupiah(platformFee)} • Bersih: ${formatRupiah(netRevenue)}',
+                style: const TextStyle(
+                  color: goldColor,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
+              const SizedBox(height: 16),
+              _buildRevenueChartCard(myEvents, paidOrders),
               const SizedBox(height: 18),
               ...myEvents.map((e) {
                 final ratio = e.totalQuota == 0

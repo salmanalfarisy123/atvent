@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../constants/app_colors.dart';
 import '../models/event_data.dart';
+import '../services/app_repository.dart';
 import '../widgets/event_poster_image.dart';
+import 'auth_page.dart';
 import 'booking_page.dart';
 
 class EventDetailPage extends StatelessWidget {
@@ -14,6 +17,24 @@ class EventDetailPage extends StatelessWidget {
   });
 
   void _goToBooking(BuildContext context) {
+    final isLoggedIn = Supabase.instance.client.auth.currentSession != null ||
+        AppRepository.instance.demoRoleOverride != null;
+
+    if (!isLoggedIn) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Silakan masuk terlebih dahulu untuk membeli tiket.'),
+        ),
+      );
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const AuthPage(),
+        ),
+      );
+      return;
+    }
+
     Navigator.push(
       context,
       MaterialPageRoute(

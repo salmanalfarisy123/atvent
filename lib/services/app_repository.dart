@@ -21,6 +21,7 @@ class AppRepository extends ChangeNotifier {
   }
 
   bool isInitialized = false;
+  bool isPublicLoaded = false;
   bool isSyncing = false;
   bool usingFallbackData = false;
   String? lastSyncNote;
@@ -78,7 +79,7 @@ class AppRepository extends ChangeNotifier {
       return List.unmodifiable(_orders);
     }
     final uid = _client?.auth.currentUser?.id;
-    if (uid == null) return List.unmodifiable(_orders);
+    if (uid == null) return [];
     return _orders.where((o) => o.buyerId == uid).toList();
   }
 
@@ -87,16 +88,35 @@ class AppRepository extends ChangeNotifier {
       return List.unmodifiable(_tickets);
     }
     final uid = _client?.auth.currentUser?.id;
-    if (uid == null) return List.unmodifiable(_tickets);
+    if (uid == null) return [];
     return _tickets.where((t) => t.buyerId == uid).toList();
   }
 
   void setDemoRole(UserRole? role) {
     _demoRoleOverride = role;
-    if (role == UserRole.partner &&
-        currentPartnerProfile == null &&
-        _partners.isNotEmpty) {
-      currentPartnerProfile = _partners.first;
+    if (role == null) {
+      if (_client?.auth.currentSession == null) {
+        currentUserProfile = null;
+        currentPartnerProfile = null;
+      }
+    } else {
+      currentUserProfile = _users.firstWhere(
+        (u) => u.role == role,
+        orElse: () => AppUserProfile(
+          id: 'demo-${role.value}',
+          fullName: 'Akun Demo ${role.label}',
+          email: '${role.value}.demo@atvent.id',
+          phone: '081200000000',
+          role: role,
+          isActive: true,
+          createdAt: DateTime.now(),
+        ),
+      );
+      if (role == UserRole.partner &&
+          currentPartnerProfile == null &&
+          _partners.isNotEmpty) {
+        currentPartnerProfile = _partners.first;
+      }
     }
     notifyListeners();
   }
@@ -140,27 +160,10 @@ class AppRepository extends ChangeNotifier {
         userId: 'usr-partner-1',
         organizationName: 'Nusantara Live',
         description: 'Promotor konser dan konferensi skala nasional di Jakarta.',
+        contactEmail: 'nadia@nusantaralive.id',
         contactPhone: '081234567890',
         status: PartnerStatus.approved,
         createdAt: DateTime.now().subtract(const Duration(days: 38)),
-      ),
-      PartnerProfile(
-        id: 'prt-2',
-        userId: 'usr-partner-2',
-        organizationName: 'Ruang Kreasi Studio',
-        description: 'Penyelenggara workshop desain dan talkshow kreatif.',
-        contactPhone: '081398765432',
-        status: PartnerStatus.approved,
-        createdAt: DateTime.now().subtract(const Duration(days: 22)),
-      ),
-      PartnerProfile(
-        id: 'prt-3',
-        userId: 'usr-partner-3',
-        organizationName: 'Senja Organizer',
-        description: 'Komunitas penyelenggara festival musik dan pameran seni.',
-        contactPhone: '085611223344',
-        status: PartnerStatus.pending,
-        createdAt: DateTime.now().subtract(const Duration(days: 2)),
       ),
     ]);
 
@@ -209,25 +212,128 @@ class AppRepository extends ChangeNotifier {
     ]);
   }
 
-  String _formatDateLabel(String? isoDate) {
-    if (isoDate == null || isoDate.isEmpty) return 'Segera Hadir';
-    final dt = DateTime.tryParse(isoDate)?.toLocal();
-    if (dt == null) return isoDate;
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  String _formatDateLabel(DateTime? dt) {
+    if (dt == null) return 'Segera Hadir';
+    final local = dt.toLocal();
+    return '${local.day} ${_months[local.month - 1]} ${local.year}';
+  }
+
+  DateTime _parseDateInput(String raw) {
+    final trimmed = raw.trim();
+    final iso = DateTime.tryParse(trimmed);
+    if (iso != null) return iso.toUtc();
+
+    final parts = trimmed.split(RegExp(r'\s+'));
+    if (parts.length >= 3) {
+      final day = int.tryParse(parts[0]);
+      final monthIdx = _months.indexWhere(
+        (m) => m.toLowerCase() == parts[1].toLowerCase(),
+      );
+      final year = int.tryParse(parts[2]);
+      if (day != null && monthIdx != -1 && year != null) {
+        return DateTime(year, monthIdx + 1, day, 10, 0).toUtc();
+      }
+    }
+    return DateTime.now().add(const Duration(days: 30)).toUtc();
+  }
+
+  Future<void> initializePublicCatalog({bool forceRefresh = false}) async {
+    if (isPublicLoaded && !forceRefresh) return;
+    final client = _client;
+    if (client == null) return;
+
+    try {
+      await _loadEventsAndTicketTypes(client);
+      isPublicLoaded = true;
+      usingFallbackData = false;
+      lastSyncNote = null;
+      notifyListeners();
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Public catalog sync error: $e');
+      }
+    }
+  }
+
+  Future<void> _loadEventsAndTicketTypes(SupabaseClient client) async {
+    final eventRows = await client
+        .from('events')
+        .select()
+        .order('start_date', ascending: true);
+    final ticketTypeRows = await client.from('ticket_types').select();
+
+    if (eventRows.isEmpty) return;
+
+    final ttList = List<Map<String, dynamic>>.from(ticketTypeRows)
+        .map(TicketType.fromMap)
+        .toList();
+
+    final partnerMap = {for (final p in _partners) p.id: p.organizationName};
+
+    _events
+      ..clear()
+      ..addAll(
+        List<Map<String, dynamic>>.from(eventRows).map((row) {
+          final eid = row['id']?.toString() ?? '';
+          final pid = row['partner_id']?.toString() ?? '';
+          final cat = row['category']?.toString() ?? 'Festival';
+          final interest = row['interest']?.toString() ?? '';
+          final matchingTypes = ttList.where((t) => t.eventId == eid).toList();
+          final minPrice = matchingTypes.isNotEmpty
+              ? matchingTypes
+                  .map((t) => t.price)
+                  .reduce((a, b) => a < b ? a : b)
+              : ((row['price'] as num?)?.toInt() ?? 100000);
+
+          final thumb = row['thumbnail_url']?.toString() ??
+              row['image_url']?.toString() ??
+              '';
+          final startDt =
+              DateTime.tryParse(row['start_date']?.toString() ?? '');
+          final endDt = DateTime.tryParse(row['end_date']?.toString() ?? '');
+          final formattedDate = startDt != null
+              ? _formatDateLabel(startDt)
+              : (row['event_date']?.toString() ?? 'Segera Hadir');
+
+          return EventData(
+            id: eid,
+            partnerId: pid,
+            partnerName: partnerMap[pid] ?? 'Mitra ATVENT',
+            title: row['title']?.toString() ?? 'Event ATVENT',
+            category: cat,
+            interest: interest,
+            date: formattedDate,
+            location: row['location']?.toString() ?? 'Jakarta',
+            address: row['address']?.toString() ?? '',
+            price: formatRupiah(minPrice),
+            description: row['description']?.toString() ?? '',
+            imageUrl: thumb.isNotEmpty
+                ? thumb
+                : EventData.defaultPosterForCategory(cat),
+            icon: EventData.iconForCategory(cat),
+            colors: EventData.colorsForCategory(cat),
+            status: EventPublishStatus.fromString(row['status']?.toString()),
+            ticketTypes: matchingTypes,
+            startDate: startDt,
+            endDate: endDt,
+          );
+        }),
+      );
   }
 
   Future<void> initializeForSession({bool forceRefresh = false}) async {
@@ -239,42 +345,49 @@ class AppRepository extends ChangeNotifier {
     final client = _client;
     final authUser = client?.auth.currentUser;
 
+    if (client == null || authUser == null) {
+      await initializePublicCatalog(forceRefresh: forceRefresh);
+      isInitialized = true;
+      isSyncing = false;
+      notifyListeners();
+      return;
+    }
+
     try {
-      if (client != null && authUser != null) {
-        final profileMap = await client
-            .from('profiles')
-            .select()
-            .eq('id', authUser.id)
-            .maybeSingle();
+      // 1. Load current profile
+      final profileMap = await client
+          .from('profiles')
+          .select()
+          .eq('id', authUser.id)
+          .maybeSingle();
 
-        if (profileMap != null) {
-          currentUserProfile = AppUserProfile.fromMap(profileMap);
-        } else {
-          final roleMeta = authUser.userMetadata?['role']?.toString();
-          currentUserProfile = AppUserProfile(
-            id: authUser.id,
-            fullName: authUser.userMetadata?['full_name']?.toString() ??
-                authUser.email?.split('@').first ??
-                'Pengguna ATVENT',
-            email: authUser.email ?? '',
-            phone: authUser.userMetadata?['phone']?.toString() ?? '',
-            role: UserRole.fromString(roleMeta),
-            isActive: true,
-            createdAt: DateTime.now(),
-          );
-        }
+      if (profileMap != null) {
+        currentUserProfile = AppUserProfile.fromMap(profileMap);
+      } else {
+        final roleMeta = authUser.userMetadata?['role']?.toString();
+        currentUserProfile = AppUserProfile(
+          id: authUser.id,
+          fullName: authUser.userMetadata?['full_name']?.toString() ??
+              authUser.email?.split('@').first ??
+              'Pengguna ATVENT',
+          email: authUser.email ?? '',
+          phone: authUser.userMetadata?['phone']?.toString() ?? '',
+          role: UserRole.fromString(roleMeta),
+          isActive: true,
+          createdAt: DateTime.now(),
+        );
       }
 
-      if (client != null) {
-        await _syncFromSupabase(client, authUser);
-        usingFallbackData = false;
-        lastSyncNote = null;
-      }
+      // 2. Sync live Supabase data
+      await _syncFromSupabase(client, authUser);
+      isPublicLoaded = true;
+      usingFallbackData = false;
+      lastSyncNote = null;
     } catch (e) {
       usingFallbackData = true;
-      lastSyncNote = 'Sinkronisasi sebagian menggunakan data lokal: $e';
+      lastSyncNote = 'Gagal sinkronisasi penuh dengan Supabase: $e';
       if (kDebugMode) {
-        debugPrint('AppRepository sync note: $e');
+        debugPrint('AppRepository sync warning: $e');
       }
     } finally {
       isInitialized = true;
@@ -283,9 +396,33 @@ class AppRepository extends ChangeNotifier {
     }
   }
 
-  Future<void> _syncFromSupabase(SupabaseClient client, User? authUser) async {
-    // 1. Load partner record if signed in
-    if (authUser != null) {
+  Future<void> _syncFromSupabase(SupabaseClient client, User authUser) async {
+    final role = currentUserProfile?.role ?? UserRole.buyer;
+
+    // Load partner(s)
+    if (role == UserRole.admin) {
+      final partnersRows = await client
+          .from('partners')
+          .select()
+          .order('created_at', ascending: false);
+      _partners
+        ..clear()
+        ..addAll(
+          List<Map<String, dynamic>>.from(partnersRows)
+              .map(PartnerProfile.fromMap),
+        );
+
+      final profileRows = await client
+          .from('profiles')
+          .select()
+          .order('created_at', ascending: false);
+      _users
+        ..clear()
+        ..addAll(
+          List<Map<String, dynamic>>.from(profileRows)
+              .map(AppUserProfile.fromMap),
+        );
+    } else {
       final ownPartner = await client
           .from('partners')
           .select()
@@ -293,175 +430,76 @@ class AppRepository extends ChangeNotifier {
           .maybeSingle();
       if (ownPartner != null) {
         currentPartnerProfile = PartnerProfile.fromMap(ownPartner);
-      }
-    }
-
-    // 2. Load partners (visible to admin or partner)
-    try {
-      final partnersRows = await client.from('partners').select();
-      if (partnersRows.isNotEmpty) {
         _partners
-          ..clear()
-          ..addAll(
-            List<Map<String, dynamic>>.from(partnersRows)
-                .map(PartnerProfile.fromMap),
+          ..removeWhere((p) => p.id == currentPartnerProfile!.id)
+          ..insert(0, currentPartnerProfile!);
+      }
+    }
+
+    // Load events & ticket types
+    await _loadEventsAndTicketTypes(client);
+
+    // Build lookup maps for enriching orders
+    final ttToEvent = <String, EventData>{};
+    for (final ev in _events) {
+      for (final tt in ev.ticketTypes) {
+        ttToEvent[tt.id] = ev;
+      }
+    }
+    final userMap = {for (final u in _users) u.id: u};
+
+    // Load orders with order_items & payments
+    final orderRows = await client
+        .from('orders')
+        .select('*, order_items(*), payments(*)')
+        .order('created_at', ascending: false);
+
+    _orders
+      ..clear()
+      ..addAll(
+        List<Map<String, dynamic>>.from(orderRows).map((row) {
+          final parsed = OrderRecord.fromMap(row);
+          final matchedEvent = ttToEvent[parsed.ticketTypeId];
+          final matchedUser = userMap[parsed.buyerId] ??
+              (parsed.buyerId == currentUserProfile?.id
+                  ? currentUserProfile
+                  : null);
+
+          return OrderRecord(
+            id: parsed.id,
+            orderCode: parsed.orderCode,
+            buyerId: parsed.buyerId,
+            eventId: matchedEvent?.id ?? parsed.eventId,
+            ticketTypeId: parsed.ticketTypeId,
+            paymentId: parsed.paymentId,
+            eventTitle: matchedEvent?.title ?? parsed.eventTitle,
+            ticketTypeName: parsed.ticketTypeName,
+            buyerName: matchedUser?.fullName.isNotEmpty == true
+                ? matchedUser!.fullName
+                : parsed.buyerName,
+            buyerEmail: matchedUser?.email ?? parsed.buyerEmail,
+            buyerPhone: matchedUser?.phone ?? parsed.buyerPhone,
+            quantity: parsed.quantity,
+            unitPrice: parsed.unitPrice,
+            totalAmount: parsed.totalAmount,
+            paymentProofName: parsed.paymentProofName,
+            paymentProofUrl: parsed.paymentProofUrl,
+            status: parsed.status,
+            createdAt: parsed.createdAt,
           );
-      }
-    } catch (_) {}
+        }),
+      );
 
-    // 3. Load profiles if admin
-    if (currentUserProfile?.role == UserRole.admin) {
-      try {
-        final profileRows = await client.from('profiles').select();
-        if (profileRows.isNotEmpty) {
-          _users
-            ..clear()
-            ..addAll(
-              List<Map<String, dynamic>>.from(profileRows)
-                  .map(AppUserProfile.fromMap),
-            );
-        }
-      } catch (_) {}
-    }
-
-    // 4. Load events & ticket_types (publicly readable for published events!)
-    final eventRows = await client.from('events').select();
-    final ticketTypeRows = await client.from('ticket_types').select();
-    if (eventRows.isNotEmpty) {
-      final ttList = List<Map<String, dynamic>>.from(ticketTypeRows)
-          .map(TicketType.fromMap)
-          .toList();
-      final partnerMap = {for (final p in _partners) p.id: p.organizationName};
-
-      final dbEvents = List<Map<String, dynamic>>.from(eventRows).map((row) {
-        final eid = row['id']?.toString() ?? '';
-        final pid = row['partner_id']?.toString() ?? '';
-        final cat = row['category']?.toString() ?? 'Festival';
-        final matchingTypes = ttList.where((t) => t.eventId == eid).toList();
-        final minPrice = matchingTypes.isNotEmpty
-            ? matchingTypes.map((t) => t.price).reduce((a, b) => a < b ? a : b)
-            : 100000;
-        final thumb = row['thumbnail_url']?.toString() ?? '';
-
-        return EventData(
-          id: eid,
-          partnerId: pid,
-          partnerName: partnerMap[pid] ?? 'Mitra ATVENT',
-          title: row['title']?.toString() ?? 'Event ATVENT',
-          category: cat,
-          date: _formatDateLabel(row['start_date']?.toString()),
-          location: row['location']?.toString() ?? 'Jakarta',
-          price: formatRupiah(minPrice),
-          description: row['description']?.toString() ?? '',
-          imageUrl: thumb.isNotEmpty
-              ? thumb
-              : EventData.defaultPosterForCategory(cat),
-          icon: EventData.iconForCategory(cat),
-          colors: EventData.colorsForCategory(cat),
-          status: EventPublishStatus.fromString(row['status']?.toString()),
-          ticketTypes: matchingTypes,
-        );
-      }).toList();
-
-      // Merge DB events first so live Supabase events appear alongside catalog
-      final dbIds = dbEvents.map((e) => e.id).toSet();
-      final remainingDefaults =
-          events.where((e) => !dbIds.contains(e.id)).toList();
-      _events
-        ..clear()
-        ..addAll(dbEvents)
-        ..addAll(remainingDefaults);
-    }
-
-    if (authUser == null) return;
-
-    // 5. Load orders + order_items + payments
-    try {
-      final orderRows = await client
-          .from('orders')
-          .select('*, order_items(*), payments(*)')
-          .order('created_at', ascending: false);
-
-      final userMap = {for (final u in _users) u.id: u};
-      final ttMap = {
-        for (final e in _events)
-          for (final tt in e.ticketTypes) tt.id: e,
-      };
-
-      final parsedOrders = <OrderRecord>[];
-      for (final row in List<Map<String, dynamic>>.from(orderRows)) {
-        final items = List<Map<String, dynamic>>.from(
-          row['order_items'] as List? ?? const [],
-        );
-        final firstItem = items.isNotEmpty ? items.first : null;
-        final ttId = firstItem?['ticket_type_id']?.toString() ?? '';
-        final matchedEvent = ttMap[ttId];
-
-        final paymentsList = row['payments'] is List
-            ? List<Map<String, dynamic>>.from(row['payments'] as List)
-            : (row['payments'] is Map
-                ? [Map<String, dynamic>.from(row['payments'] as Map)]
-                : <Map<String, dynamic>>[]);
-        final firstPayment = paymentsList.isNotEmpty ? paymentsList.first : null;
-
-        final uid = row['user_id']?.toString() ?? '';
-        final buyer = userMap[uid];
-
-        parsedOrders.add(
-          OrderRecord(
-            id: row['id']?.toString() ?? '',
-            paymentId: firstPayment?['id']?.toString(),
-            orderCode: row['order_code']?.toString() ?? '-',
-            buyerId: uid,
-            eventId: matchedEvent?.id ?? '',
-            ticketTypeId: ttId,
-            eventTitle: matchedEvent?.title ?? 'Event ATVENT',
-            ticketTypeName:
-                firstItem?['ticket_name']?.toString() ?? 'Tiket Event',
-            buyerName: buyer?.fullName ??
-                (uid == authUser.id
-                    ? (currentUserProfile?.fullName ?? 'Saya')
-                    : 'Pembeli ATVENT'),
-            buyerEmail: buyer?.email ??
-                (uid == authUser.id ? (authUser.email ?? '-') : '-'),
-            buyerPhone: buyer?.phone ?? '-',
-            quantity: (firstItem?['quantity'] as num?)?.toInt() ?? 1,
-            unitPrice: (firstItem?['price'] as num?)?.toInt() ?? 0,
-            totalAmount: (row['total_amount'] as num?)?.round() ?? 0,
-            paymentProofName: firstPayment?['proof_url']
-                ?.toString()
-                .split('/')
-                .last,
-            paymentProofUrl: firstPayment?['proof_url']?.toString(),
-            status: OrderStatus.fromString(row['status']?.toString()),
-            createdAt: DateTime.tryParse(row['created_at']?.toString() ?? '') ??
-                DateTime.now(),
-          ),
-        );
-      }
-
-      _orders
-        ..clear()
-        ..addAll(parsedOrders);
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('Orders sync note: $e');
-      }
-    }
-
-    // 6. Load digital tickets
-    try {
-      final ticketRows = await client
-          .from('tickets')
-          .select()
-          .order('created_at', ascending: false);
-      _tickets
-        ..clear()
-        ..addAll(
-          List<Map<String, dynamic>>.from(ticketRows)
-              .map(DigitalTicket.fromMap),
-        );
-    } catch (_) {}
+    // Load tickets
+    final ticketRows = await client
+        .from('tickets')
+        .select()
+        .order('created_at', ascending: false);
+    _tickets
+      ..clear()
+      ..addAll(
+        List<Map<String, dynamic>>.from(ticketRows).map(DigitalTicket.fromMap),
+      );
   }
 
   void resetSession() {
@@ -507,13 +545,23 @@ class AppRepository extends ChangeNotifier {
     }
     notifyListeners();
 
+    final client = _client;
+    if (client == null || client.auth.currentSession == null) return;
+
     try {
-      await _client?.rpc(
+      await client.rpc(
         'admin_review_partner',
-        params: {'p_partner_id': partnerId, 'p_decision': decision.value},
+        params: {
+          'p_partner_id': partnerId,
+          'p_decision': decision.value,
+        },
       );
       await initializeForSession(forceRefresh: true);
-    } catch (_) {}
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('admin_review_partner error: $e');
+      }
+    }
   }
 
   Future<void> updateEventStatus(
@@ -549,28 +597,26 @@ class AppRepository extends ChangeNotifier {
   }) async {
     final idx = _orders.indexWhere((o) => o.id == orderId);
     if (idx == -1) return;
-    final order = _orders[idx];
 
-    // If connected to Supabase and order has a paymentId, call official RPC!
-    if (_client?.auth.currentSession != null && order.paymentId != null) {
-      try {
-        await _client!.rpc(
-          'admin_review_payment',
-          params: {
-            'p_payment_id': order.paymentId,
-            'p_decision': approve ? 'verified' : 'rejected',
-          },
-        );
-        await initializeForSession(forceRefresh: true);
-        return;
-      } catch (e) {
-        if (kDebugMode) {
-          debugPrint('RPC admin_review_payment error: $e');
-        }
-      }
+    final order = _orders[idx];
+    final client = _client;
+
+    if (client != null &&
+        client.auth.currentSession != null &&
+        _demoRoleOverride == null &&
+        order.paymentId != null) {
+      await client.rpc(
+        'admin_review_payment',
+        params: {
+          'p_payment_id': order.paymentId,
+          'p_decision': approve ? 'verified' : 'rejected',
+        },
+      );
+      await initializeForSession(forceRefresh: true);
+      return;
     }
 
-    // Fallback / Demo mode update
+    // Fallback / Demo Mode
     final newStatus = approve ? OrderStatus.paid : OrderStatus.rejected;
     _orders[idx] = order.copyWith(status: newStatus);
 
@@ -629,6 +675,10 @@ class AppRepository extends ChangeNotifier {
     required String bankAccountHolder,
   }) async {
     final existing = effectivePartner;
+    final uid = _client?.auth.currentUser?.id ?? 'usr-partner-new';
+    final email =
+        currentUserProfile?.email ?? _client?.auth.currentUser?.email ?? '';
+
     if (existing != null) {
       final updated = existing.copyWith(
         organizationName: organizationName,
@@ -648,11 +698,10 @@ class AppRepository extends ChangeNotifier {
           'company_name': organizationName,
           'description': description,
           'contact_phone': contactPhone,
+          'contact_email': email,
         }).eq('id', existing.id);
       } catch (_) {}
     } else {
-      final uid = _client?.auth.currentUser?.id ?? 'usr-partner-new';
-      final email = _client?.auth.currentUser?.email ?? '';
       final created = PartnerProfile(
         id: 'prt-${DateTime.now().millisecondsSinceEpoch}',
         userId: uid,
@@ -660,6 +709,9 @@ class AppRepository extends ChangeNotifier {
         description: description,
         contactEmail: email,
         contactPhone: contactPhone,
+        bankName: bankName,
+        bankAccountNumber: bankAccountNumber,
+        bankAccountHolder: bankAccountHolder,
         status: PartnerStatus.pending,
         createdAt: DateTime.now(),
       );
@@ -668,15 +720,22 @@ class AppRepository extends ChangeNotifier {
       notifyListeners();
 
       try {
-        await _client?.from('partners').insert({
-          'owner_id': uid,
-          'company_name': organizationName,
-          'description': description,
-          'contact_email': email,
-          'contact_phone': contactPhone,
-          'status': 'pending',
-        });
-        await initializeForSession(forceRefresh: true);
+        final inserted = await _client
+            ?.from('partners')
+            .insert({
+              'owner_id': uid,
+              'company_name': organizationName,
+              'description': description,
+              'contact_email': email,
+              'contact_phone': contactPhone,
+              'status': 'pending',
+            })
+            .select()
+            .single();
+        if (inserted != null) {
+          currentPartnerProfile = PartnerProfile.fromMap(inserted);
+          notifyListeners();
+        }
       } catch (_) {}
     }
   }
@@ -685,13 +744,17 @@ class AppRepository extends ChangeNotifier {
     String? eventId,
     required String title,
     required String category,
+    String interest = '',
     required String date,
     required String location,
+    String address = '',
     required String description,
     String imageUrl = '',
+    Uint8List? posterBytes,
     required EventPublishStatus status,
     int defaultTicketPrice = 100000,
     int defaultTicketQuota = 100,
+    List<TicketType>? initialTicketTypes,
   }) async {
     final partner = effectivePartner;
     final partnerId = partner?.id ?? 'prt-1';
@@ -699,10 +762,8 @@ class AppRepository extends ChangeNotifier {
     final effectiveImage = imageUrl.trim().isNotEmpty
         ? imageUrl.trim()
         : EventData.defaultPosterForCategory(category);
-
-    final parsedStart = DateTime.tryParse(date) ??
-        DateTime.now().add(const Duration(days: 30));
-    final parsedEnd = parsedStart.add(const Duration(hours: 6));
+    final startUtc = _parseDateInput(date);
+    final endUtc = startUtc.add(const Duration(hours: 4));
 
     if (eventId != null) {
       final idx = _events.indexWhere((e) => e.id == eventId);
@@ -710,41 +771,79 @@ class AppRepository extends ChangeNotifier {
         final updated = _events[idx].copyWith(
           title: title,
           category: category,
+          interest: interest,
           date: date,
           location: location,
+          address: address,
           description: description,
           imageUrl: effectiveImage,
+          posterBytes: posterBytes,
           status: status,
           icon: EventData.iconForCategory(category),
           colors: EventData.colorsForCategory(category),
+          startDate: startUtc,
+          endDate: endUtc,
         );
         _events[idx] = updated;
         notifyListeners();
 
+        final payload = {
+          'title': title,
+          'category': category,
+          'location': location,
+          'address': address,
+          'description': description,
+          'thumbnail_url': effectiveImage,
+          'start_date': startUtc.toIso8601String(),
+          'end_date': endUtc.toIso8601String(),
+          'status': status.value,
+        };
         try {
           await _client?.from('events').update({
-            'title': title,
-            'category': category,
-            'location': location,
-            'description': description,
-            'thumbnail_url': effectiveImage,
-            'status': status.value,
+            ...payload,
+            if (interest.isNotEmpty) 'interest': interest,
           }).eq('id', eventId);
-        } catch (_) {}
+        } catch (_) {
+          try {
+            await _client?.from('events').update(payload).eq('id', eventId);
+          } catch (_) {}
+        }
 
         return updated;
       }
     }
 
     final newId = 'evt-${DateTime.now().millisecondsSinceEpoch}';
-    final initialTicket = TicketType(
-      id: 'tt-${DateTime.now().millisecondsSinceEpoch}',
-      eventId: newId,
-      name: 'General Admission',
-      description: 'Tiket masuk reguler.',
-      price: defaultTicketPrice,
-      quota: defaultTicketQuota,
-    );
+    final ticketList = (initialTicketTypes != null &&
+            initialTicketTypes.isNotEmpty)
+        ? initialTicketTypes
+            .asMap()
+            .entries
+            .map(
+              (entry) => TicketType(
+                id: 'tt-${DateTime.now().millisecondsSinceEpoch}-${entry.key}',
+                eventId: newId,
+                name: entry.value.name,
+                description: entry.value.description,
+                price: entry.value.price,
+                quota: entry.value.quota,
+              ),
+            )
+            .toList()
+        : [
+            TicketType(
+              id: 'tt-${DateTime.now().millisecondsSinceEpoch}',
+              eventId: newId,
+              name: 'General Admission',
+              description: 'Tiket masuk reguler.',
+              price: defaultTicketPrice,
+              quota: defaultTicketQuota,
+            ),
+          ];
+
+    final minPrice = ticketList
+        .map((t) => t.price)
+        .reduce((a, b) => a < b ? a : b);
 
     final created = EventData(
       id: newId,
@@ -752,47 +851,72 @@ class AppRepository extends ChangeNotifier {
       partnerName: partnerName,
       title: title,
       category: category,
+      interest: interest,
       date: date,
       location: location,
-      price: formatRupiah(defaultTicketPrice),
+      address: address,
+      price: formatRupiah(minPrice),
       description: description,
       imageUrl: effectiveImage,
+      posterBytes: posterBytes,
       icon: EventData.iconForCategory(category),
       colors: EventData.colorsForCategory(category),
       status: status,
-      ticketTypes: [initialTicket],
+      ticketTypes: ticketList,
+      startDate: startUtc,
+      endDate: endUtc,
     );
 
     _events.insert(0, created);
     notifyListeners();
 
+    final insertPayload = {
+      'partner_id': partnerId,
+      'title': title,
+      'category': category,
+      'location': location,
+      'address': address,
+      'description': description,
+      'thumbnail_url': effectiveImage,
+      'start_date': startUtc.toIso8601String(),
+      'end_date': endUtc.toIso8601String(),
+      'status': status.value,
+    };
+
     try {
-      final insertedEvent = await _client
-          ?.from('events')
-          .insert({
-            'partner_id': partnerId,
-            'title': title,
-            'category': category,
-            'location': location,
-            'address': '$location, Indonesia',
-            'description': description,
-            'thumbnail_url': effectiveImage,
-            'start_date': parsedStart.toUtc().toIso8601String(),
-            'end_date': parsedEnd.toUtc().toIso8601String(),
-            'status': status.value,
-          })
-          .select()
-          .single();
+      Map<String, dynamic>? insertedEvent;
+      try {
+        insertedEvent = await _client
+            ?.from('events')
+            .insert({
+              ...insertPayload,
+              if (interest.isNotEmpty) 'interest': interest,
+            })
+            .select()
+            .single();
+      } catch (_) {
+        insertedEvent = await _client
+            ?.from('events')
+            .insert(insertPayload)
+            .select()
+            .single();
+      }
 
       if (insertedEvent != null) {
         final dbEventId = insertedEvent['id'].toString();
-        await _client?.from('ticket_types').insert({
-          'event_id': dbEventId,
-          'name': initialTicket.name,
-          'description': initialTicket.description,
-          'price': initialTicket.price,
-          'quota': initialTicket.quota,
-        });
+        await _client?.from('ticket_types').insert(
+              ticketList
+                  .map(
+                    (t) => {
+                      'event_id': dbEventId,
+                      'name': t.name,
+                      'description': t.description,
+                      'price': t.price,
+                      'quota': t.quota,
+                    },
+                  )
+                  .toList(),
+            );
         await initializeForSession(forceRefresh: true);
       }
     } catch (_) {}
@@ -863,24 +987,40 @@ class AppRepository extends ChangeNotifier {
           'price': price,
           'quota': quota,
         });
+        await initializeForSession(forceRefresh: true);
       }
-      await initializeForSession(forceRefresh: true);
     } catch (_) {}
   }
 
   Future<void> toggleTicketCheckIn(String ticketId) async {
     final idx = _tickets.indexWhere((t) => t.id == ticketId);
     if (idx == -1) return;
-    final nextVal = !_tickets[idx].isCheckedIn;
+    final prevVal = _tickets[idx].isCheckedIn;
+    final nextVal = !prevVal;
     _tickets[idx] = _tickets[idx].copyWith(isCheckedIn: nextVal);
     notifyListeners();
 
-    try {
-      await _client?.from('tickets').update({
-        'is_checked_in': nextVal,
-        'checked_in_at': nextVal ? DateTime.now().toIso8601String() : null,
-      }).eq('id', ticketId);
-    } catch (_) {}
+    final client = _client;
+    if (client != null &&
+        client.auth.currentSession != null &&
+        _demoRoleOverride == null) {
+      try {
+        await client
+            .from('tickets')
+            .update({
+              'is_checked_in': nextVal,
+              'checked_in_at':
+                  nextVal ? DateTime.now().toIso8601String() : null,
+            })
+            .eq('id', ticketId)
+            .select()
+            .single();
+      } catch (e) {
+        _tickets[idx] = _tickets[idx].copyWith(isCheckedIn: prevVal);
+        notifyListeners();
+        rethrow;
+      }
+    }
   }
 
   // ==================== STORAGE & BUYER ACTIONS ====================
@@ -889,26 +1029,24 @@ class AppRepository extends ChangeNotifier {
     required String bucket,
     required Uint8List bytes,
     required String fileName,
-    bool userScopedPath = false,
-    bool returnPublicUrl = true,
+    bool returnStoragePathOnly = false,
   }) async {
     final client = _client;
-    final session = client?.auth.currentSession;
-    if (client == null || session == null) return null;
+    final user = client?.auth.currentUser;
+    if (client == null || user == null) return null;
 
     final safeName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    final prefix = userScopedPath ? '${session.user.id}/' : '';
-    final objectPath = '$prefix${DateTime.now().millisecondsSinceEpoch}_$safeName';
+    final objectPath =
+        '${user.id}/${DateTime.now().millisecondsSinceEpoch}_$safeName';
 
     try {
       await client.storage.from(bucket).uploadBinary(
             objectPath,
             bytes,
-            fileOptions: const FileOptions(upsert: false),
+            fileOptions: const FileOptions(upsert: true),
           );
-      return returnPublicUrl
-          ? client.storage.from(bucket).getPublicUrl(objectPath)
-          : objectPath;
+      if (returnStoragePathOnly) return objectPath;
+      return client.storage.from(bucket).getPublicUrl(objectPath);
     } catch (e) {
       if (kDebugMode) {
         debugPrint('Storage upload failed ($bucket): $e');
@@ -922,83 +1060,110 @@ class AppRepository extends ChangeNotifier {
     required EventData event,
     required TicketType ticketType,
     required int quantity,
+    Map<TicketType, int>? selectedItems,
     required String buyerName,
     required String buyerEmail,
     required String buyerPhone,
     required String proofFileName,
     Uint8List? proofBytes,
   }) async {
+    final itemsMap = (selectedItems != null && selectedItems.isNotEmpty)
+        ? selectedItems
+        : {ticketType: quantity};
+    final totalQty = itemsMap.values.fold<int>(0, (s, q) => s + q);
+    final totalAmt = itemsMap.entries
+        .fold<int>(0, (s, e) => s + (e.key.price * e.value));
+    final summaryLabel = itemsMap.entries
+        .map((e) => '${e.value}x ${e.key.name}')
+        .join(', ');
+
     final client = _client;
-    final session = client?.auth.currentSession;
-    final buyerId = session?.user.id ?? 'usr-buyer-1';
-    final total = ticketType.price * quantity;
-
-    // 1. If authenticated with Supabase & real UUID ticket_type_id, run live RPCs!
-    if (client != null && session != null && ticketType.id.length > 10) {
-      try {
-        final orderRes = await client.rpc(
-          'create_ticket_order',
-          params: {
-            'p_items': [
-              {'ticket_type_id': ticketType.id, 'quantity': quantity},
-            ],
-          },
+    final user = client?.auth.currentUser;
+    final isRealSupabase = client != null &&
+        user != null &&
+        _demoRoleOverride == null &&
+        itemsMap.keys.every(
+          (t) => !t.id.startsWith('tt-') && !t.id.startsWith('default-'),
         );
-        final createdList = List<Map<String, dynamic>>.from(orderRes as List);
-        if (createdList.isNotEmpty) {
-          final created = createdList.first;
-          final dbOrderId = created['created_order_id'].toString();
-          final dbOrderCode = created['created_order_code'].toString();
 
-          String proofPath = '${session.user.id}/$dbOrderCode-$proofFileName';
-          if (proofBytes != null) {
-            final uploadedPath = await uploadFileToBucket(
-              bucket: 'payment-proofs',
-              bytes: proofBytes,
-              fileName: '$dbOrderCode-$proofFileName',
-              userScopedPath: true,
-              returnPublicUrl: false,
-            );
-            if (uploadedPath != null) proofPath = uploadedPath;
-          }
+    if (isRealSupabase) {
+      // 1. Reserve ticket & create order via RPC
+      final rpcRes = await client.rpc(
+        'create_ticket_order',
+        params: {
+          'p_items': itemsMap.entries
+              .map(
+                (e) => {
+                  'ticket_type_id': e.key.id,
+                  'quantity': e.value,
+                },
+              )
+              .toList(),
+        },
+      );
 
+      String? createdOrderId;
+      String? createdOrderCode;
+      int createdTotal = totalAmt;
+
+      if (rpcRes is List && rpcRes.isNotEmpty) {
+        final row = Map<String, dynamic>.from(rpcRes.first as Map);
+        createdOrderId = row['created_order_id']?.toString();
+        createdOrderCode = row['created_order_code']?.toString();
+        createdTotal = (row['created_total_amount'] as num?)?.toInt() ??
+            createdTotal;
+      }
+
+      if (createdOrderId != null) {
+        // 2. Upload proof to private payment-proofs/<uid>/<file>
+        final proofPath = proofBytes != null
+            ? await uploadFileToBucket(
+                bucket: 'payment-proofs',
+                bytes: proofBytes,
+                fileName: proofFileName,
+                returnStoragePathOnly: true,
+              )
+            : '${user.id}/$proofFileName';
+
+        if (proofPath != null) {
           await client.rpc(
             'submit_payment_proof',
-            params: {'p_order_id': dbOrderId, 'p_proof_url': proofPath},
+            params: {
+              'p_order_id': createdOrderId,
+              'p_proof_url': proofPath,
+            },
           );
+        }
 
-          await initializeForSession(forceRefresh: true);
-          return _orders.firstWhere(
-            (o) => o.id == dbOrderId,
-            orElse: () => OrderRecord(
-              id: dbOrderId,
-              orderCode: dbOrderCode,
-              buyerId: buyerId,
-              eventId: event.id,
-              ticketTypeId: ticketType.id,
-              eventTitle: event.title,
-              ticketTypeName: ticketType.name,
-              buyerName: buyerName,
-              buyerEmail: buyerEmail,
-              buyerPhone: buyerPhone,
-              quantity: quantity,
-              unitPrice: ticketType.price,
-              totalAmount: total,
-              paymentProofName: proofFileName,
-              paymentProofUrl: proofPath,
-              status: OrderStatus.waitingVerification,
-              createdAt: DateTime.now(),
-            ),
-          );
-        }
-      } catch (e) {
-        if (kDebugMode) {
-          debugPrint('Supabase order RPC note: $e');
-        }
+        await initializeForSession(forceRefresh: true);
+        return _orders.firstWhere(
+          (o) => o.id == createdOrderId,
+          orElse: () => OrderRecord(
+            id: createdOrderId!,
+            orderCode: createdOrderCode ?? orderCode,
+            buyerId: user.id,
+            eventId: event.id,
+            ticketTypeId: ticketType.id,
+            eventTitle: event.title,
+            ticketTypeName: summaryLabel,
+            buyerName: buyerName,
+            buyerEmail: buyerEmail,
+            buyerPhone: buyerPhone,
+            quantity: totalQty,
+            unitPrice: ticketType.price,
+            totalAmount: createdTotal,
+            paymentProofName: proofFileName,
+            paymentProofUrl: proofPath,
+            status: OrderStatus.waitingVerification,
+            createdAt: DateTime.now(),
+          ),
+        );
       }
     }
 
-    // 2. Local / Demo mode fallback
+    // Fallback / Demo Mode
+    final buyerId = user?.id ?? 'usr-buyer-1';
+
     final record = OrderRecord(
       id: 'ord-${DateTime.now().millisecondsSinceEpoch}',
       orderCode: orderCode,
@@ -1006,14 +1171,15 @@ class AppRepository extends ChangeNotifier {
       eventId: event.id,
       ticketTypeId: ticketType.id,
       eventTitle: event.title,
-      ticketTypeName: ticketType.name,
+      ticketTypeName: summaryLabel,
       buyerName: buyerName,
       buyerEmail: buyerEmail,
       buyerPhone: buyerPhone,
-      quantity: quantity,
+      quantity: totalQty,
       unitPrice: ticketType.price,
-      totalAmount: total,
+      totalAmount: totalAmt,
       paymentProofName: proofFileName,
+      paymentProofBytes: proofBytes,
       status: OrderStatus.waitingVerification,
       createdAt: DateTime.now(),
     );

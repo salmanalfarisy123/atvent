@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../constants/app_colors.dart';
 import '../models/app_models.dart';
 import '../models/event_data.dart';
+import '../services/app_repository.dart';
 import '../utils/formatters.dart';
+import 'auth_page.dart';
 import 'checkout_page.dart';
 
 class BookingPage extends StatefulWidget {
@@ -20,8 +23,7 @@ class BookingPage extends StatefulWidget {
 
 class _BookingPageState extends State<BookingPage> {
   late List<TicketType> availableTypes;
-  late TicketType selectedType;
-  int quantity = 1;
+  final Map<String, int> quantities = {};
 
   @override
   void initState() {
@@ -38,12 +40,44 @@ class _BookingPageState extends State<BookingPage> {
               quota: 100,
             ),
           ];
-    selectedType = availableTypes.first;
+    for (final tt in availableTypes) {
+      quantities[tt.id] = 0;
+    }
   }
 
-  int get ticketPrice => selectedType.price;
-  int get totalPrice => ticketPrice * quantity;
-  int get maxSelectable => selectedType.available.clamp(1, 5);
+  int get totalTickets =>
+      quantities.values.fold<int>(0, (sum, q) => sum + q);
+
+  int get totalPrice {
+    var sum = 0;
+    for (final tt in availableTypes) {
+      sum += tt.price * (quantities[tt.id] ?? 0);
+    }
+    return sum;
+  }
+
+  Map<TicketType, int> get selectedItems {
+    final map = <TicketType, int>{};
+    for (final tt in availableTypes) {
+      final q = quantities[tt.id] ?? 0;
+      if (q > 0) map[tt] = q;
+    }
+    return map;
+  }
+
+  Color _tierColor(String name) {
+    final lower = name.toLowerCase();
+    if (lower.contains('vip') || lower.contains('gold')) {
+      return goldColor;
+    }
+    if (lower.contains('early')) {
+      return successColor;
+    }
+    if (lower.contains('festival') || lower.contains('standing')) {
+      return const Color(0xFF9FB2C9);
+    }
+    return ivoryColor;
+  }
 
   Widget _stepIndicator() {
     return Row(
@@ -219,77 +253,99 @@ class _BookingPageState extends State<BookingPage> {
         ),
         const SizedBox(height: 16),
         const Text(
-          'Pilih Jenis Tiket',
+          'Pilih Jenis & Jumlah Tiket',
           style: TextStyle(
             color: ivoryColor,
             fontSize: 15,
             fontWeight: FontWeight.w600,
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 4),
+        const Text(
+          'Kamu bisa memilih lebih dari satu jenis tiket sekaligus.',
+          style: TextStyle(color: mutedTextColor, fontSize: 12.5),
+        ),
+        const SizedBox(height: 12),
         ...availableTypes.map((tt) {
-          final isSelected = tt.id == selectedType.id;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: InkWell(
+          final qty = quantities[tt.id] ?? 0;
+          final isSelected = qty > 0;
+          final tierColor = _tierColor(tt.name);
+          final isVip = tt.name.toLowerCase().contains('vip') ||
+              tt.name.toLowerCase().contains('gold');
+          final maxQty = tt.available.clamp(0, 5);
+
+          return Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: isVip
+                  ? goldColor.withValues(alpha: isSelected ? 0.16 : 0.08)
+                  : surfaceColor,
               borderRadius: BorderRadius.circular(12),
-              onTap: tt.available <= 0
-                  ? null
-                  : () {
-                      setState(() {
-                        selectedType = tt;
-                        if (quantity > maxSelectable) {
-                          quantity = maxSelectable;
-                        }
-                      });
-                    },
-              child: Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: surfaceColor,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isSelected ? goldColor : borderColor,
-                    width: isSelected ? 1.4 : 1,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              border: Border.all(
+                color: isSelected
+                    ? tierColor
+                    : isVip
+                        ? goldColor.withValues(alpha: 0.45)
+                        : borderColor,
+                width: isSelected ? 1.5 : 1,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            tt.name,
-                            style: const TextStyle(
-                              color: ivoryColor,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: tierColor,
+                              shape: BoxShape.circle,
                             ),
                           ),
-                        ),
-                        Text(
-                          tt.formattedPrice,
-                          style: const TextStyle(
-                            color: goldColor,
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.w700,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              tt.name,
+                              style: TextStyle(
+                                color: isVip ? goldColor : ivoryColor,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    if (tt.description.isNotEmpty) ...[
-                      const SizedBox(height: 5),
-                      Text(
-                        tt.description,
-                        style: const TextStyle(
-                          color: mutedTextColor,
-                          fontSize: 13,
-                        ),
+                        ],
                       ),
-                    ],
-                    const SizedBox(height: 8),
+                    ),
+                    Text(
+                      tt.formattedPrice,
+                      style: TextStyle(
+                        color: tierColor,
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                if (tt.description.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    tt.description,
+                    style: const TextStyle(
+                      color: mutedTextColor,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
                     Text(
                       tt.available > 0
                           ? 'Tersisa ${tt.available} dari ${tt.quota} tiket'
@@ -299,66 +355,48 @@ class _BookingPageState extends State<BookingPage> {
                         fontSize: 12,
                       ),
                     ),
-                    if (isSelected) ...[
-                      const SizedBox(height: 14),
-                      const Divider(),
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Container(
+                      decoration: BoxDecoration(
+                        color: backgroundColor,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: borderColor),
+                      ),
+                      child: Row(
                         children: [
-                          const Text(
-                            'Jumlah tiket',
-                            style: TextStyle(
-                              color: ivoryColor,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w500,
+                          IconButton(
+                            onPressed: qty > 0
+                                ? () => setState(() => quantities[tt.id] = qty - 1)
+                                : null,
+                            icon: const Icon(Icons.remove, size: 18),
+                            color: ivoryColor,
+                            disabledColor: subtleTextColor,
+                          ),
+                          SizedBox(
+                            width: 30,
+                            child: Text(
+                              '$qty',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: qty > 0 ? tierColor : mutedTextColor,
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                          Container(
-                            decoration: BoxDecoration(
-                              color: backgroundColor,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: borderColor),
-                            ),
-                            child: Row(
-                              children: [
-                                IconButton(
-                                  onPressed: quantity > 1
-                                      ? () => setState(() => quantity--)
-                                      : null,
-                                  icon: const Icon(Icons.remove, size: 18),
-                                  color: ivoryColor,
-                                  disabledColor: subtleTextColor,
-                                ),
-                                SizedBox(
-                                  width: 32,
-                                  child: Text(
-                                    '$quantity',
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      color: ivoryColor,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                                IconButton(
-                                  onPressed: quantity < maxSelectable
-                                      ? () => setState(() => quantity++)
-                                      : null,
-                                  icon: const Icon(Icons.add, size: 18),
-                                  color: goldColor,
-                                  disabledColor: subtleTextColor,
-                                ),
-                              ],
-                            ),
+                          IconButton(
+                            onPressed: qty < maxQty
+                                ? () => setState(() => quantities[tt.id] = qty + 1)
+                                : null,
+                            icon: const Icon(Icons.add, size: 18),
+                            color: tierColor,
+                            disabledColor: subtleTextColor,
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ],
                 ),
-              ),
+              ],
             ),
           );
         }),
@@ -367,6 +405,8 @@ class _BookingPageState extends State<BookingPage> {
   }
 
   Widget _buildSummaryCard() {
+    final items = selectedItems;
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -386,12 +426,22 @@ class _BookingPageState extends State<BookingPage> {
             ),
           ),
           const SizedBox(height: 16),
-          _summaryRow('Kategori tiket', selectedType.name),
-          const SizedBox(height: 10),
-          _summaryRow('Harga tiket', formatRupiah(ticketPrice)),
-          const SizedBox(height: 10),
-          _summaryRow('Jumlah', '$quantity tiket'),
-          const SizedBox(height: 10),
+          if (items.isEmpty)
+            const Text(
+              'Belum ada tiket dipilih (jumlah masih 0).',
+              style: TextStyle(color: mutedTextColor, fontSize: 13),
+            )
+          else
+            ...items.entries.map(
+              (entry) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _summaryRow(
+                  '${entry.value}x ${entry.key.name}',
+                  formatRupiah(entry.key.price * entry.value),
+                ),
+              ),
+            ),
+          const SizedBox(height: 6),
           _summaryRow('Biaya layanan', 'Rp 0'),
           const SizedBox(height: 16),
           const Divider(),
@@ -399,9 +449,9 @@ class _BookingPageState extends State<BookingPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Total',
-                style: TextStyle(
+              Text(
+                'Total ($totalTickets tiket)',
+                style: const TextStyle(
                   color: ivoryColor,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
@@ -422,16 +472,39 @@ class _BookingPageState extends State<BookingPage> {
             width: double.infinity,
             height: 48,
             child: ElevatedButton(
-              onPressed: selectedType.available <= 0
+              onPressed: totalTickets <= 0
                   ? null
                   : () {
+                      final isLoggedIn =
+                          Supabase.instance.client.auth.currentSession !=
+                              null ||
+                          AppRepository.instance.demoRoleOverride != null;
+                      if (!isLoggedIn) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Silakan masuk terlebih dahulu untuk membeli tiket.',
+                            ),
+                          ),
+                        );
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const AuthPage(),
+                          ),
+                        );
+                        return;
+                      }
+
+                      final firstEntry = items.entries.first;
                       Navigator.push(
                         context,
                         MaterialPageRoute(
                           builder: (context) => CheckoutPage(
                             event: widget.event,
-                            ticketType: selectedType,
-                            quantity: quantity,
+                            ticketType: firstEntry.key,
+                            quantity: firstEntry.value,
+                            selectedItems: items,
                           ),
                         ),
                       );
@@ -448,9 +521,11 @@ class _BookingPageState extends State<BookingPage> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: const TextStyle(color: mutedTextColor, fontSize: 13.5),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(color: mutedTextColor, fontSize: 13.5),
+          ),
         ),
         Text(
           value,

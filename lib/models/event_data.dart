@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../utils/formatters.dart';
@@ -9,15 +11,20 @@ class EventData {
   final String partnerName;
   final String title;
   final String category;
+  final String interest;
   final String date;
   final String location;
+  final String address;
   final String price;
   final String description;
   final String imageUrl;
+  final Uint8List? posterBytes;
   final IconData icon;
   final List<Color> colors;
   final EventPublishStatus status;
   final List<TicketType> ticketTypes;
+  final DateTime? startDate;
+  final DateTime? endDate;
 
   const EventData({
     this.id = '',
@@ -25,15 +32,20 @@ class EventData {
     this.partnerName = 'Mitra ATVENT',
     required this.title,
     required this.category,
+    this.interest = '',
     required this.date,
     required this.location,
+    this.address = '',
     required this.price,
     required this.description,
     this.imageUrl = '',
+    this.posterBytes,
     required this.icon,
     required this.colors,
     this.status = EventPublishStatus.published,
     this.ticketTypes = const [],
+    this.startDate,
+    this.endDate,
   });
 
   int get numericPrice {
@@ -76,15 +88,20 @@ class EventData {
     String? partnerName,
     String? title,
     String? category,
+    String? interest,
     String? date,
     String? location,
+    String? address,
     String? price,
     String? description,
     String? imageUrl,
+    Uint8List? posterBytes,
     IconData? icon,
     List<Color>? colors,
     EventPublishStatus? status,
     List<TicketType>? ticketTypes,
+    DateTime? startDate,
+    DateTime? endDate,
   }) {
     return EventData(
       id: id ?? this.id,
@@ -92,15 +109,20 @@ class EventData {
       partnerName: partnerName ?? this.partnerName,
       title: title ?? this.title,
       category: category ?? this.category,
+      interest: interest ?? this.interest,
       date: date ?? this.date,
       location: location ?? this.location,
+      address: address ?? this.address,
       price: price ?? this.price,
       description: description ?? this.description,
       imageUrl: imageUrl ?? this.imageUrl,
+      posterBytes: posterBytes ?? this.posterBytes,
       icon: icon ?? this.icon,
       colors: colors ?? this.colors,
       status: status ?? this.status,
       ticketTypes: ticketTypes ?? this.ticketTypes,
+      startDate: startDate ?? this.startDate,
+      endDate: endDate ?? this.endDate,
     );
   }
 
@@ -118,6 +140,57 @@ class EventData {
         return Icons.festival_outlined;
       default:
         return Icons.confirmation_number_outlined;
+    }
+  }
+
+  static IconData iconForInterest(String interest) {
+    switch (interest.toLowerCase()) {
+      case 'seni':
+        return Icons.brush_outlined;
+      case 'olahraga':
+        return Icons.sports_soccer_outlined;
+      case 'musik':
+        return Icons.music_note_outlined;
+      case 'diskusi ide':
+        return Icons.lightbulb_outline;
+      case 'otomotif':
+        return Icons.directions_car_outlined;
+      default:
+        return Icons.explore_outlined;
+    }
+  }
+
+  static String imageForInterest(String interest) {
+    switch (interest.toLowerCase()) {
+      case 'seni':
+        return 'assets/images/interest_seni.jpg';
+      case 'olahraga':
+        return 'assets/images/interest_olahraga.jpg';
+      case 'musik':
+        return 'assets/images/interest_musik.jpg';
+      case 'diskusi ide':
+        return 'assets/images/interest_diskusi.jpg';
+      case 'otomotif':
+        return 'assets/images/interest_otomotif.jpg';
+      default:
+        return 'assets/images/hero_event.jpg';
+    }
+  }
+
+  static String subtitleForInterest(String interest) {
+    switch (interest.toLowerCase()) {
+      case 'seni':
+        return 'Pameran & karya visual';
+      case 'olahraga':
+        return 'Turnamen & sport event';
+      case 'musik':
+        return 'Konser & live stage';
+      case 'diskusi ide':
+        return 'Seminar & talkshow';
+      case 'otomotif':
+        return 'Meetup & pameran';
+      default:
+        return 'Jelajahi semua topik';
     }
   }
 
@@ -163,6 +236,23 @@ const List<String> categories = [
   'Workshop',
   'Talkshow',
   'Festival',
+];
+
+const List<String> interests = [
+  'Semua',
+  'Seni',
+  'Olahraga',
+  'Musik',
+  'Diskusi Ide',
+  'Otomotif',
+];
+
+const List<String> jabodetabekCities = [
+  'Jakarta',
+  'Bogor',
+  'Depok',
+  'Tangerang',
+  'Bekasi',
 ];
 
 final List<EventData> events = [

@@ -41,16 +41,22 @@ create table if not exists public.events (
   partner_id uuid references public.partners(id) on delete set null,
   title text not null,
   category text not null,
+  interest text default '',
   event_date text not null,
   location text not null,
+  address text default '',
   description text not null default '',
+  thumbnail_url text default '',
   image_url text default '',
-  status text not null default 'published' check (status in ('draft', 'published', 'archived')),
+  status text not null default 'published' check (status in ('draft', 'published', 'cancelled', 'completed')),
   created_at timestamptz not null default now()
 );
 
 alter table public.events add column if not exists partner_id uuid references public.partners(id) on delete set null;
+alter table public.events add column if not exists interest text default '';
 alter table public.events add column if not exists event_date text;
+alter table public.events add column if not exists address text default '';
+alter table public.events add column if not exists thumbnail_url text default '';
 alter table public.events add column if not exists image_url text default '';
 alter table public.events add column if not exists status text not null default 'published';
 

@@ -7,6 +7,7 @@ import '../../models/event_data.dart';
 import '../../services/app_repository.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/dashboard_shell.dart';
+import '../../widgets/event_poster_image.dart';
 
 class AdminDashboardPage extends StatefulWidget {
   const AdminDashboardPage({super.key});
@@ -35,6 +36,9 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     return AnimatedBuilder(
       animation: repo,
       builder: (context, _) {
+        final pendingEvents = repo.allEvents
+            .where((e) => e.status == EventPublishStatus.draft)
+            .length;
         final pendingPartners = repo.partners
             .where((p) => p.status == PartnerStatus.pending)
             .length;
@@ -56,9 +60,10 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
             icon: Icons.storefront_outlined,
             badgeCount: pendingPartners,
           ),
-          const DashboardNavItem(
+          DashboardNavItem(
             label: 'Semua Event',
             icon: Icons.event_note_outlined,
+            badgeCount: pendingEvents,
           ),
           DashboardNavItem(
             label: 'Verifikasi Bayar',
@@ -641,40 +646,59 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       SizedBox(
-                        width: 420,
-                        child: Column(
+                        width: 480,
+                        child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                _statusPill(event.category, goldColor),
-                                const SizedBox(width: 8),
-                                _statusPill(event.status.label, statusColor),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              event.title,
-                              style: const TextStyle(
-                                color: ivoryColor,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: SizedBox(
+                                width: 92,
+                                height: 70,
+                                child: EventPosterImage(event: event),
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${event.partnerName} • ${event.date} • ${event.location}',
-                              style: const TextStyle(
-                                color: mutedTextColor,
-                                fontSize: 12.5,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Terjual: ${event.totalSold}/${event.totalQuota} tiket • Mulai ${event.displayPrice}',
-                              style: const TextStyle(
-                                color: subtleTextColor,
-                                fontSize: 12,
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      _statusPill(event.category, goldColor),
+                                      const SizedBox(width: 8),
+                                      _statusPill(
+                                        event.status.label,
+                                        statusColor,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    event.title,
+                                    style: const TextStyle(
+                                      color: ivoryColor,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${event.partnerName} • ${event.date} • ${event.location}',
+                                    style: const TextStyle(
+                                      color: mutedTextColor,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Terjual: ${event.totalSold}/${event.totalQuota} tiket • Mulai ${event.displayPrice}',
+                                    style: const TextStyle(
+                                      color: subtleTextColor,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
@@ -683,6 +707,17 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (event.status == EventPublishStatus.draft) ...[
+                            ElevatedButton.icon(
+                              onPressed: () => repo.updateEventStatus(
+                                event.id,
+                                EventPublishStatus.published,
+                              ),
+                              icon: const Icon(Icons.check, size: 15),
+                              label: const Text('Setujui'),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
                           DropdownButton<EventPublishStatus>(
                             value: event.status,
                             dropdownColor: surfaceElevatedColor,
@@ -843,34 +878,18 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                           ),
                         ),
                         const SizedBox(height: 10),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
+                        _InlineProofPreview(
+                          order: order,
+                          onTapEnlarge: () => _openProofReviewDialog(order),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: () => _openProofReviewDialog(order),
+                          icon: const Icon(
+                            Icons.visibility_outlined,
+                            size: 16,
                           ),
-                          decoration: BoxDecoration(
-                            color: backgroundColor,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: borderColor),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.attachment,
-                                color: goldColor,
-                                size: 16,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Bukti: ${order.paymentProofName ?? "Lampiran transfer"}',
-                                style: const TextStyle(
-                                  color: ivoryColor,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                            ],
-                          ),
+                          label: const Text('Perbesar Bukti & Identitas'),
                         ),
                         const SizedBox(height: 14),
                         Wrap(
@@ -879,28 +898,46 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                           children: [
                             ElevatedButton.icon(
                               onPressed: () async {
-                                await repo.verifyOrderPayment(
-                                  order.id,
-                                  approve: true,
-                                );
-                                if (!mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Pembayaran ${order.orderCode} disetujui & e-ticket diterbitkan.',
+                                try {
+                                  await repo.verifyOrderPayment(
+                                    order.id,
+                                    approve: true,
+                                  );
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Pembayaran ${order.orderCode} disetujui & e-ticket diterbitkan.',
+                                      ),
                                     ),
-                                  ),
-                                );
+                                  );
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Verifikasi gagal: $e'),
+                                    ),
+                                  );
+                                }
                               },
                               icon: const Icon(Icons.check, size: 16),
                               label: const Text('Setujui & Terbitkan Tiket'),
                             ),
                             OutlinedButton.icon(
-                              onPressed: () {
-                                repo.verifyOrderPayment(
-                                  order.id,
-                                  approve: false,
-                                );
+                              onPressed: () async {
+                                try {
+                                  await repo.verifyOrderPayment(
+                                    order.id,
+                                    approve: false,
+                                  );
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Gagal menolak: $e'),
+                                    ),
+                                  );
+                                }
                               },
                               icon: const Icon(
                                 Icons.close,
@@ -1271,6 +1308,126 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  Future<void> _openProofReviewDialog(OrderRecord order) async {
+    String? signedUrl;
+    final path = order.paymentProofUrl;
+    if (path != null && path.isNotEmpty && !path.startsWith('http')) {
+      try {
+        signedUrl = await Supabase.instance.client.storage
+            .from('payment-proofs')
+            .createSignedUrl(path, 300);
+      } catch (_) {}
+    } else if (path != null && path.startsWith('http')) {
+      signedUrl = path;
+    }
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: surfaceColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: borderColor),
+        ),
+        title: Text(
+          'Review Transaksi ${order.orderCode}',
+          style: const TextStyle(
+            color: ivoryColor,
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'IDENTITAS PESERTA',
+                  style: TextStyle(
+                    color: goldColor,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Nama: ${order.buyerName}',
+                  style: const TextStyle(color: ivoryColor, fontSize: 13.5),
+                ),
+                Text(
+                  'Email: ${order.buyerEmail}',
+                  style: const TextStyle(color: mutedTextColor, fontSize: 13),
+                ),
+                Text(
+                  'WhatsApp: ${order.buyerPhone}',
+                  style: const TextStyle(color: mutedTextColor, fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                const Divider(),
+                const SizedBox(height: 12),
+                const Text(
+                  'BUKTI TRANSAKSI',
+                  style: TextStyle(
+                    color: goldColor,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (order.paymentProofBytes != null &&
+                    order.paymentProofBytes!.isNotEmpty)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.memory(
+                      order.paymentProofBytes!,
+                      height: 260,
+                      width: double.infinity,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => Text(
+                        'File: ${order.paymentProofName ?? "Lampiran"}',
+                        style: const TextStyle(color: mutedTextColor),
+                      ),
+                    ),
+                  )
+                else if (signedUrl != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(
+                      signedUrl,
+                      height: 260,
+                      width: double.infinity,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => Text(
+                        'File: ${order.paymentProofName ?? path}',
+                        style: const TextStyle(color: mutedTextColor),
+                      ),
+                    ),
+                  )
+                else
+                  Text(
+                    'Lampiran: ${order.paymentProofName ?? "Tidak ada file"}',
+                    style: const TextStyle(color: ivoryColor, fontSize: 13),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Color _orderColor(OrderStatus status) {
     switch (status) {
       case OrderStatus.paid:
@@ -1296,17 +1453,143 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
   }
 
   
-Color _eventStatusColor(EventPublishStatus status) {
-  switch (status) {
-    case EventPublishStatus.published:
-      return successColor;
-    case EventPublishStatus.draft:
-      return goldColor;
-    case EventPublishStatus.cancelled:
-      return mutedTextColor;
-    case EventPublishStatus.completed:
-      return mutedTextColor;
+  Color _eventStatusColor(EventPublishStatus status) {
+    switch (status) {
+      case EventPublishStatus.published:
+        return successColor;
+      case EventPublishStatus.draft:
+        return goldColor;
+      case EventPublishStatus.cancelled:
+        return dangerColor;
+      case EventPublishStatus.completed:
+        return mutedTextColor;
+    }
   }
+
 }
 
+class _InlineProofPreview extends StatefulWidget {
+  final OrderRecord order;
+  final VoidCallback onTapEnlarge;
+
+  const _InlineProofPreview({
+    required this.order,
+    required this.onTapEnlarge,
+  });
+
+  @override
+  State<_InlineProofPreview> createState() => _InlineProofPreviewState();
+}
+
+class _InlineProofPreviewState extends State<_InlineProofPreview> {
+  String? _imageUrl;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolveUrl();
+  }
+
+  Future<void> _resolveUrl() async {
+    if (widget.order.paymentProofBytes != null &&
+        widget.order.paymentProofBytes!.isNotEmpty) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
+    final path = widget.order.paymentProofUrl;
+    if (path == null || path.isEmpty) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
+    if (path.startsWith('http://') || path.startsWith('https://')) {
+      if (mounted) {
+        setState(() {
+          _imageUrl = path;
+          _loading = false;
+        });
+      }
+      return;
+    }
+    try {
+      final signed = await Supabase.instance.client.storage
+          .from('payment-proofs')
+          .createSignedUrl(path, 300);
+      if (mounted) {
+        setState(() {
+          _imageUrl = signed;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = widget.order.paymentProofBytes;
+
+    return InkWell(
+      onTap: widget.onTapEnlarge,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: backgroundColor,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: borderColor),
+        ),
+        child: _loading
+            ? const SizedBox(
+                height: 80,
+                child: Center(
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: goldColor,
+                  ),
+                ),
+              )
+            : (bytes != null && bytes.isNotEmpty)
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.memory(
+                      bytes,
+                      height: 170,
+                      width: double.infinity,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => _fallbackLabel(),
+                    ),
+                  )
+                : _imageUrl != null
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.network(
+                          _imageUrl!,
+                          height: 170,
+                          width: double.infinity,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => _fallbackLabel(),
+                        ),
+                      )
+                    : _fallbackLabel(),
+      ),
+    );
+  }
+
+  Widget _fallbackLabel() {
+    return Row(
+      children: [
+        const Icon(Icons.image_outlined, color: goldColor, size: 18),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            'Bukti: ${widget.order.paymentProofName ?? "Lampiran transfer"}',
+            style: const TextStyle(color: ivoryColor, fontSize: 12.5),
+          ),
+        ),
+      ],
+    );
+  }
 }

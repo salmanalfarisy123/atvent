@@ -40,6 +40,14 @@ class EventPosterImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (event.posterBytes != null && event.posterBytes!.isNotEmpty) {
+      return Image.memory(
+        event.posterBytes!,
+        fit: fit,
+        errorBuilder: (_, __, ___) => _fallbackGradient(),
+      );
+    }
+
     final src = event.imageUrl.trim();
     if (src.isEmpty) {
       return _fallbackGradient();

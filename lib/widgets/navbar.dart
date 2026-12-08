@@ -209,10 +209,10 @@ class AtventNavbar extends StatelessWidget {
                       ),
                     ),
                   ],
-                  const SizedBox(width: 10),
-                  const RoleSwitcherButton(),
-                  const SizedBox(width: 10),
-                  if (isAuthenticated)
+                  if (isAuthenticated) ...[
+                    const SizedBox(width: 10),
+                    const RoleSwitcherButton(),
+                    const SizedBox(width: 10),
                     OutlinedButton.icon(
                       onPressed: onLogoutTap,
                       icon: const Icon(Icons.logout, size: 16),
@@ -225,8 +225,9 @@ class AtventNavbar extends StatelessWidget {
                           vertical: 12,
                         ),
                       ),
-                    )
-                  else
+                    ),
+                  ] else ...[
+                    const SizedBox(width: 12),
                     ElevatedButton.icon(
                       onPressed: onAuthTap,
                       icon: const Icon(Icons.login, size: 16),
@@ -238,10 +239,11 @@ class AtventNavbar extends StatelessWidget {
                         ),
                       ),
                     ),
+                  ],
                 ] else ...[
-                  const RoleSwitcherButton(),
-                  const SizedBox(width: 4),
-                  if (isAuthenticated)
+                  if (isAuthenticated) ...[
+                    const RoleSwitcherButton(),
+                    const SizedBox(width: 4),
                     IconButton(
                       tooltip: 'Tiket & Pesanan Saya',
                       onPressed: onDashboardTap,
@@ -250,8 +252,8 @@ class AtventNavbar extends StatelessWidget {
                         color: ivoryColor,
                         size: 21,
                       ),
-                    )
-                  else
+                    ),
+                  ] else
                     TextButton(
                       onPressed: onAuthTap,
                       style: TextButton.styleFrom(

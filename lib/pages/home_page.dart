@@ -26,12 +26,15 @@ class _HomePageState extends State<HomePage> {
   final TextEditingController _searchController = TextEditingController();
   final GlobalKey _eventsSectionKey = GlobalKey();
   final PageController _highlightController = PageController();
+  final ScrollController _interestScrollController = ScrollController();
 
   Timer? _autoSlideTimer;
   int _highlightIndex = 0;
   int _highlightCount = 0;
 
   String selectedCategory = 'Semua';
+  String selectedInterest = 'Semua';
+  String selectedLocation = 'Semua Lokasi';
   String searchQuery = '';
 
   @override
@@ -61,6 +64,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _autoSlideTimer?.cancel();
     _highlightController.dispose();
+    _interestScrollController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -141,13 +145,25 @@ class _HomePageState extends State<HomePage> {
       final matchesCategory =
           selectedCategory == 'Semua' || event.category == selectedCategory;
 
+      final matchesInterest = selectedInterest == 'Semua' ||
+          event.interest.toLowerCase() == selectedInterest.toLowerCase();
+
+      final matchesLocation =
+          selectedLocation == 'Semua Lokasi' ||
+          event.location.toLowerCase() == selectedLocation.toLowerCase();
+
       final matchesSearch =
           query.isEmpty ||
           event.title.toLowerCase().contains(query) ||
           event.category.toLowerCase().contains(query) ||
-          event.location.toLowerCase().contains(query);
+          event.interest.toLowerCase().contains(query) ||
+          event.location.toLowerCase().contains(query) ||
+          event.address.toLowerCase().contains(query);
 
-      return matchesCategory && matchesSearch;
+      return matchesCategory &&
+          matchesInterest &&
+          matchesLocation &&
+          matchesSearch;
     }).toList();
   }
 
@@ -158,6 +174,19 @@ class _HomePageState extends State<HomePage> {
         builder: (context) => EventDetailPage(event: event),
       ),
     );
+  }
+
+  void _handleBuyTicketFromBanner(EventData event, bool isAuthenticated) {
+    if (!isAuthenticated) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Silakan masuk terlebih dahulu untuk membeli tiket.'),
+        ),
+      );
+      _openAuth();
+      return;
+    }
+    _openEventDetail(event);
   }
 
   void _goToHighlightSlide(int index) {
@@ -183,6 +212,26 @@ class _HomePageState extends State<HomePage> {
             Supabase.instance.client.auth.currentSession != null ||
             repo.demoRoleOverride != null;
         final availableEvents = repo.publishedEvents;
+        final extraCities = availableEvents
+            .map((e) => e.location.trim())
+            .where(
+              (l) =>
+                  l.isNotEmpty &&
+                  !jabodetabekCities.any(
+                    (j) => j.toLowerCase() == l.toLowerCase(),
+                  ),
+            )
+            .toSet()
+            .toList()
+          ..sort();
+        final locations = [
+          'Semua Lokasi',
+          ...jabodetabekCities,
+          ...extraCities,
+        ];
+        if (!locations.contains(selectedLocation)) {
+          selectedLocation = 'Semua Lokasi';
+        }
         final highlightEvents = availableEvents.take(3).toList();
         _highlightCount = highlightEvents.length;
         if (_highlightIndex >= _highlightCount && _highlightCount > 0) {
@@ -222,8 +271,17 @@ class _HomePageState extends State<HomePage> {
                   child: Column(
                     children: [
                       if (highlightEvents.isNotEmpty)
-                        _buildHighlightCarousel(isCompact, highlightEvents),
-                      _buildCatalogSection(width, isCompact, filtered),
+                        _buildHighlightCarousel(
+                          isCompact,
+                          highlightEvents,
+                          isAuthenticated,
+                        ),
+                      _buildCatalogSection(
+                        width,
+                        isCompact,
+                        filtered,
+                        locations,
+                      ),
                       _buildFooter(isCompact),
                     ],
                   ),
@@ -239,6 +297,7 @@ class _HomePageState extends State<HomePage> {
   Widget _buildHighlightCarousel(
     bool isCompact,
     List<EventData> highlightEvents,
+    bool isAuthenticated,
   ) {
     return Center(
       child: ConstrainedBox(
@@ -253,7 +312,7 @@ class _HomePageState extends State<HomePage> {
           child: Column(
             children: [
               Container(
-                height: isCompact ? 275 : 320,
+                height: isCompact ? 320 : 380,
                 width: double.infinity,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(14),
@@ -360,7 +419,10 @@ class _HomePageState extends State<HomePage> {
                                       children: [
                                         ElevatedButton(
                                           onPressed: () =>
-                                              _openEventDetail(item),
+                                              _handleBuyTicketFromBanner(
+                                                item,
+                                                isAuthenticated,
+                                              ),
                                           child: const Text('Beli Tiket'),
                                         ),
                                         OutlinedButton(
@@ -471,6 +533,7 @@ class _HomePageState extends State<HomePage> {
     double width,
     bool isCompact,
     List<EventData> list,
+    List<String> locations,
   ) {
     final columns = width >= 1060
         ? 3
@@ -530,73 +593,248 @@ class _HomePageState extends State<HomePage> {
                   ],
                 ),
                 const SizedBox(height: 18),
-                TextField(
-                  controller: _searchController,
-                  onChanged: (value) {
-                    setState(() => searchQuery = value);
-                  },
-                  style: const TextStyle(color: ivoryColor),
-                  decoration: InputDecoration(
-                    hintText: 'Cari nama acara, kategori, atau lokasi...',
-                    prefixIcon: const Icon(
-                      Icons.search,
-                      color: goldColor,
-                      size: 20,
+                if (isCompact) ...[
+                  TextField(
+                    controller: _searchController,
+                    onChanged: (value) {
+                      setState(() => searchQuery = value);
+                    },
+                    style: const TextStyle(color: ivoryColor),
+                    decoration: InputDecoration(
+                      hintText: 'Cari nama acara, kategori, atau lokasi...',
+                      prefixIcon: const Icon(
+                        Icons.search,
+                        color: goldColor,
+                        size: 20,
+                      ),
+                      suffixIcon: searchQuery.isNotEmpty
+                          ? IconButton(
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => searchQuery = '');
+                              },
+                              icon: const Icon(
+                                Icons.close,
+                                color: mutedTextColor,
+                                size: 18,
+                              ),
+                            )
+                          : null,
                     ),
-                    suffixIcon: searchQuery.isNotEmpty
-                        ? IconButton(
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => searchQuery = '');
-                            },
-                            icon: const Icon(
-                              Icons.close,
-                              color: mutedTextColor,
-                              size: 18,
-                            ),
-                          )
-                        : null,
                   ),
-                ),
-                const SizedBox(height: 14),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: categories.map((category) {
-                      final selected = selectedCategory == category;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(category),
-                          selected: selected,
-                          showCheckmark: false,
-                          onSelected: (_) {
-                            setState(() => selectedCategory = category);
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedLocation,
+                    dropdownColor: surfaceElevatedColor,
+                    style: const TextStyle(color: ivoryColor, fontSize: 14),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(
+                        Icons.location_on_outlined,
+                        color: goldColor,
+                        size: 20,
+                      ),
+                      labelText: 'Filter Lokasi',
+                    ),
+                    items: locations
+                        .map(
+                          (loc) => DropdownMenuItem(
+                            value: loc,
+                            child: Text(loc),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) {
+                        setState(() => selectedLocation = value);
+                      }
+                    },
+                  ),
+                ] else
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          controller: _searchController,
+                          onChanged: (value) {
+                            setState(() => searchQuery = value);
                           },
-                          selectedColor: goldColor,
-                          backgroundColor: surfaceColor,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                            side: BorderSide(
-                              color: selected ? goldColor : borderColor,
+                          style: const TextStyle(color: ivoryColor),
+                          decoration: InputDecoration(
+                            hintText:
+                                'Cari nama acara, kategori, atau lokasi...',
+                            prefixIcon: const Icon(
+                              Icons.search,
+                              color: goldColor,
+                              size: 20,
                             ),
-                          ),
-                          labelStyle: TextStyle(
-                            color: selected ? backgroundColor : mutedTextColor,
-                            fontSize: 13,
-                            fontWeight:
-                                selected ? FontWeight.w600 : FontWeight.w500,
+                            suffixIcon: searchQuery.isNotEmpty
+                                ? IconButton(
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() => searchQuery = '');
+                                    },
+                                    icon: const Icon(
+                                      Icons.close,
+                                      color: mutedTextColor,
+                                      size: 18,
+                                    ),
+                                  )
+                                : null,
                           ),
                         ),
-                      );
-                    }).toList(),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 1,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: selectedLocation,
+                          dropdownColor: surfaceElevatedColor,
+                          style:
+                              const TextStyle(color: ivoryColor, fontSize: 14),
+                          decoration: const InputDecoration(
+                            prefixIcon: Icon(
+                              Icons.location_on_outlined,
+                              color: goldColor,
+                              size: 20,
+                            ),
+                            labelText: 'Lokasi',
+                          ),
+                          items: locations
+                              .map(
+                                (loc) => DropdownMenuItem(
+                                  value: loc,
+                                  child: Text(
+                                    loc,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) {
+                            if (value != null) {
+                              setState(() => selectedLocation = value);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                const SizedBox(height: 18),
+                const Text(
+                  'Pick your format',
+                  style: TextStyle(
+                    color: ivoryColor,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: isCompact
+                      ? GridView.count(
+                          crossAxisCount: 3,
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          crossAxisSpacing: 8,
+                          mainAxisSpacing: 8,
+                          childAspectRatio: 1.55,
+                          children: categories
+                              .map((category) => _categoryBox(category))
+                              .toList(),
+                        )
+                      : Row(
+                          children: categories.asMap().entries.map((entry) {
+                            final idx = entry.key;
+                            final category = entry.value;
+                            return Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  right: idx < categories.length - 1 ? 10 : 0,
+                                ),
+                                child: _categoryBox(category),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                ),
+                const SizedBox(height: 26),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'What are you into?',
+                      style: TextStyle(
+                        color: ivoryColor,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (!isCompact)
+                      Row(
+                        children: [
+                          _carouselArrowButton(
+                            icon: Icons.chevron_left,
+                            onTap: () {
+                              if (!_interestScrollController.hasClients) return;
+                              final next = (_interestScrollController.offset -
+                                      240)
+                                  .clamp(
+                                    0.0,
+                                    _interestScrollController
+                                        .position.maxScrollExtent,
+                                  );
+                              _interestScrollController.animateTo(
+                                next,
+                                duration: const Duration(milliseconds: 300),
+                                curve: Curves.easeOutCubic,
+                              );
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          _carouselArrowButton(
+                            icon: Icons.chevron_right,
+                            onTap: () {
+                              if (!_interestScrollController.hasClients) return;
+                              final next = (_interestScrollController.offset +
+                                      240)
+                                  .clamp(
+                                    0.0,
+                                    _interestScrollController
+                                        .position.maxScrollExtent,
+                                  );
+                              _interestScrollController.animateTo(
+                                next,
+                                duration: const Duration(milliseconds: 300),
+                                curve: Curves.easeOutCubic,
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ScrollConfiguration(
+                  behavior: const MaterialScrollBehavior().copyWith(
+                    dragDevices: {
+                      PointerDeviceKind.touch,
+                      PointerDeviceKind.mouse,
+                      PointerDeviceKind.trackpad,
+                    },
+                  ),
+                  child: SingleChildScrollView(
+                    controller: _interestScrollController,
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: interests
+                          .map((interest) => _interestCard(interest, isCompact))
+                          .toList(),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 26),
                 if (list.isEmpty)
                   Container(
                     width: double.infinity,
@@ -639,6 +877,8 @@ class _HomePageState extends State<HomePage> {
                             _searchController.clear();
                             setState(() {
                               selectedCategory = 'Semua';
+                              selectedInterest = 'Semua';
+                              selectedLocation = 'Semua Lokasi';
                               searchQuery = '';
                             });
                           },
@@ -668,6 +908,183 @@ class _HomePageState extends State<HomePage> {
                   ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _interestCard(String interest, bool isCompact) {
+    final selected = selectedInterest == interest;
+    final icon = EventData.iconForInterest(interest);
+    final imagePath = EventData.imageForInterest(interest);
+    final subtitle = EventData.subtitleForInterest(interest);
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 14),
+      child: Material(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => setState(() => selectedInterest = interest),
+          child: Container(
+            width: isCompact ? 185 : 220,
+            height: isCompact ? 265 : 310,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected ? goldColor : borderColor,
+                width: selected ? 2 : 1,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.asset(
+                  imagePath,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(color: surfaceColor),
+                ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        backgroundColor.withValues(alpha: 0.15),
+                        backgroundColor.withValues(alpha: 0.45),
+                        backgroundColor.withValues(alpha: 0.94),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? goldColor
+                                  : backgroundColor.withValues(alpha: 0.78),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: selected ? goldColor : borderColor,
+                              ),
+                            ),
+                            child: Icon(
+                              icon,
+                              size: 20,
+                              color: selected ? backgroundColor : goldColor,
+                            ),
+                          ),
+                          if (selected)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: goldColor,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'Dipilih',
+                                style: TextStyle(
+                                  color: backgroundColor,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            interest,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: selected ? goldColor : ivoryColor,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: mutedTextColor,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _categoryBox(String category) {
+    final selected = selectedCategory == category;
+    final icon = category == 'Semua'
+        ? Icons.apps
+        : EventData.iconForCategory(category);
+
+    return Material(
+      color: selected ? goldColor : surfaceColor,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => setState(() => selectedCategory = category),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? goldColor : borderColor,
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 22,
+                color: selected ? backgroundColor : goldColor,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                category,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selected ? backgroundColor : ivoryColor,
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ],
           ),
         ),
       ),

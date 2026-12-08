@@ -1,18 +1,21 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../constants/app_colors.dart';
 import '../models/app_models.dart';
 import '../models/event_data.dart';
 import '../services/app_repository.dart';
 import '../utils/formatters.dart';
+import 'auth_page.dart';
 import 'user_dashboard_page.dart';
 
 class PaymentPage extends StatefulWidget {
   final EventData event;
   final TicketType ticketType;
   final int quantity;
+  final Map<TicketType, int>? selectedItems;
   final String buyerName;
   final String buyerEmail;
   final String buyerPhone;
@@ -22,6 +25,7 @@ class PaymentPage extends StatefulWidget {
     required this.event,
     required this.ticketType,
     required this.quantity,
+    this.selectedItems,
     required this.buyerName,
     required this.buyerEmail,
     required this.buyerPhone,
@@ -42,8 +46,13 @@ class _PaymentPageState extends State<PaymentPage> {
     orderCode = 'EVT-${DateTime.now().millisecondsSinceEpoch}';
   }
 
-  int get ticketPrice => widget.ticketType.price;
-  int get totalPrice => ticketPrice * widget.quantity;
+  Map<TicketType, int> get itemsMap =>
+      (widget.selectedItems != null && widget.selectedItems!.isNotEmpty)
+          ? widget.selectedItems!
+          : {widget.ticketType: widget.quantity};
+
+  int get totalPrice => itemsMap.entries
+      .fold<int>(0, (sum, e) => sum + (e.key.price * e.value));
 
   Future<void> pickPaymentProof() async {
     final result = await FilePicker.platform.pickFiles(
@@ -67,6 +76,23 @@ class _PaymentPageState extends State<PaymentPage> {
   }
 
   Future<void> submitPayment() async {
+    final repo = AppRepository.instance;
+    final hasAuth = Supabase.instance.client.auth.currentSession != null ||
+        repo.demoRoleOverride != null;
+
+    if (!hasAuth) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Silakan masuk atau gunakan Mode Demo terlebih dahulu.'),
+        ),
+      );
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const AuthPage()),
+      );
+      return;
+    }
+
     if (selectedFile == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -78,20 +104,34 @@ class _PaymentPageState extends State<PaymentPage> {
 
     setState(() => isSubmitting = true);
 
-    await AppRepository.instance.submitBuyerOrder(
-      orderCode: orderCode,
-      event: widget.event,
-      ticketType: widget.ticketType,
-      quantity: widget.quantity,
-      buyerName: widget.buyerName,
-      buyerEmail: widget.buyerEmail,
-      buyerPhone: widget.buyerPhone,
-      proofFileName: selectedFile!.name,
-      proofBytes: selectedFile!.bytes,
-    );
+    late OrderRecord submittedOrder;
+    try {
+      submittedOrder = await repo.submitBuyerOrder(
+        orderCode: orderCode,
+        event: widget.event,
+        ticketType: widget.ticketType,
+        quantity: widget.quantity,
+        selectedItems: itemsMap,
+        buyerName: widget.buyerName,
+        buyerEmail: widget.buyerEmail,
+        buyerPhone: widget.buyerPhone,
+        proofFileName: selectedFile!.name,
+        proofBytes: selectedFile!.bytes,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal mengirim pesanan: $e')),
+      );
+      return;
+    }
 
     if (!mounted) return;
-    setState(() => isSubmitting = false);
+    setState(() {
+      isSubmitting = false;
+      orderCode = submittedOrder.orderCode;
+    });
 
     showDialog<void>(
       context: context,
@@ -107,7 +147,7 @@ class _PaymentPageState extends State<PaymentPage> {
           style: TextStyle(color: ivoryColor, fontWeight: FontWeight.w600),
         ),
         content: Text(
-          'Pesanan $orderCode berhasil dikirim dengan status Menunggu Verifikasi Admin. Setelah disetujui, e-ticket QR Code akan muncul di menu Tiket Saya.',
+          'Pesanan ${submittedOrder.orderCode} berhasil dikirim dengan status Menunggu Verifikasi Admin. Setelah disetujui, e-ticket QR Code akan muncul di menu Tiket Saya.',
           style: const TextStyle(color: mutedTextColor, height: 1.45),
         ),
         actions: [

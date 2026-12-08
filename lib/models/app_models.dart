@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../utils/formatters.dart';
 
 enum UserRole {
@@ -16,6 +18,8 @@ enum UserRole {
         return UserRole.admin;
       case 'partner':
         return UserRole.partner;
+      case 'user':
+      case 'buyer':
       default:
         return UserRole.buyer;
     }
@@ -60,9 +64,9 @@ enum EventPublishStatus {
       case 'draft':
         return EventPublishStatus.draft;
       case 'cancelled':
-      case 'archived':
         return EventPublishStatus.cancelled;
       case 'completed':
+      case 'archived':
         return EventPublishStatus.completed;
       default:
         return EventPublishStatus.published;
@@ -232,7 +236,7 @@ class TicketType {
   final int price;
   final int quota;
   final int soldCount;
-  final int reservedCount;
+  final int reserved;
 
   const TicketType({
     required this.id,
@@ -242,10 +246,10 @@ class TicketType {
     required this.price,
     required this.quota,
     this.soldCount = 0,
-    this.reservedCount = 0,
+    this.reserved = 0,
   });
 
-  int get available => (quota - soldCount - reservedCount).clamp(0, quota);
+  int get available => (quota - soldCount - reserved).clamp(0, quota);
   String get formattedPrice => formatRupiah(price);
 
   TicketType copyWith({
@@ -254,7 +258,7 @@ class TicketType {
     int? price,
     int? quota,
     int? soldCount,
-    int? reservedCount,
+    int? reserved,
   }) {
     return TicketType(
       id: id,
@@ -264,7 +268,7 @@ class TicketType {
       price: price ?? this.price,
       quota: quota ?? this.quota,
       soldCount: soldCount ?? this.soldCount,
-      reservedCount: reservedCount ?? this.reservedCount,
+      reserved: reserved ?? this.reserved,
     );
   }
 
@@ -274,23 +278,23 @@ class TicketType {
       eventId: map['event_id']?.toString() ?? '',
       name: map['name']?.toString() ?? 'General Admission',
       description: map['description']?.toString() ?? '',
-      price: (map['price'] as num?)?.toInt() ??
-          (double.tryParse(map['price']?.toString() ?? '')?.round() ?? 0),
+      price: (map['price'] as num?)?.toInt() ?? 0,
       quota: (map['quota'] as num?)?.toInt() ?? 100,
-      soldCount:
-          (map['sold'] as num?)?.toInt() ?? (map['sold_count'] as num?)?.toInt() ?? 0,
-      reservedCount: (map['reserved'] as num?)?.toInt() ?? 0,
+      soldCount: (map['sold'] as num?)?.toInt() ??
+          (map['sold_count'] as num?)?.toInt() ??
+          0,
+      reserved: (map['reserved'] as num?)?.toInt() ?? 0,
     );
   }
 }
 
 class OrderRecord {
   final String id;
-  final String? paymentId;
   final String orderCode;
   final String buyerId;
   final String eventId;
   final String ticketTypeId;
+  final String? paymentId;
   final String eventTitle;
   final String ticketTypeName;
   final String buyerName;
@@ -301,16 +305,17 @@ class OrderRecord {
   final int totalAmount;
   final String? paymentProofName;
   final String? paymentProofUrl;
+  final Uint8List? paymentProofBytes;
   final OrderStatus status;
   final DateTime createdAt;
 
   const OrderRecord({
     required this.id,
-    this.paymentId,
     required this.orderCode,
     required this.buyerId,
     required this.eventId,
     required this.ticketTypeId,
+    this.paymentId,
     required this.eventTitle,
     required this.ticketTypeName,
     required this.buyerName,
@@ -321,6 +326,7 @@ class OrderRecord {
     required this.totalAmount,
     this.paymentProofName,
     this.paymentProofUrl,
+    this.paymentProofBytes,
     required this.status,
     required this.createdAt,
   });
@@ -330,14 +336,15 @@ class OrderRecord {
     OrderStatus? status,
     String? paymentProofName,
     String? paymentProofUrl,
+    Uint8List? paymentProofBytes,
   }) {
     return OrderRecord(
       id: id,
-      paymentId: paymentId ?? this.paymentId,
       orderCode: orderCode,
       buyerId: buyerId,
       eventId: eventId,
       ticketTypeId: ticketTypeId,
+      paymentId: paymentId ?? this.paymentId,
       eventTitle: eventTitle,
       ticketTypeName: ticketTypeName,
       buyerName: buyerName,
@@ -348,31 +355,61 @@ class OrderRecord {
       totalAmount: totalAmount,
       paymentProofName: paymentProofName ?? this.paymentProofName,
       paymentProofUrl: paymentProofUrl ?? this.paymentProofUrl,
+      paymentProofBytes: paymentProofBytes ?? this.paymentProofBytes,
       status: status ?? this.status,
       createdAt: createdAt,
     );
   }
 
   factory OrderRecord.fromMap(Map<String, dynamic> map) {
+    final itemsRaw = map['order_items'];
+    Map<String, dynamic>? firstItem;
+    if (itemsRaw is List && itemsRaw.isNotEmpty && itemsRaw.first is Map) {
+      firstItem = Map<String, dynamic>.from(itemsRaw.first as Map);
+    }
+
+    final paymentsRaw = map['payments'];
+    Map<String, dynamic>? paymentMap;
+    if (paymentsRaw is List &&
+        paymentsRaw.isNotEmpty &&
+        paymentsRaw.first is Map) {
+      paymentMap = Map<String, dynamic>.from(paymentsRaw.first as Map);
+    } else if (paymentsRaw is Map) {
+      paymentMap = Map<String, dynamic>.from(paymentsRaw);
+    }
+
+    final proofUrl = paymentMap?['proof_url']?.toString() ??
+        map['payment_proof_url']?.toString();
+    final proofName = map['payment_proof_name']?.toString() ??
+        (proofUrl != null && proofUrl.isNotEmpty
+            ? proofUrl.split('/').last
+            : null);
+
     return OrderRecord(
       id: map['id']?.toString() ?? '',
-      paymentId: map['payment_id']?.toString(),
       orderCode: map['order_code']?.toString() ?? '-',
       buyerId: map['user_id']?.toString() ?? map['buyer_id']?.toString() ?? '',
       eventId: map['event_id']?.toString() ?? '',
-      ticketTypeId: map['ticket_type_id']?.toString() ?? '',
-      eventTitle: map['event_title']?.toString() ?? 'Event ATVENT',
-      ticketTypeName:
-          map['ticket_type_name']?.toString() ?? 'General Admission',
-      buyerName: map['buyer_name']?.toString() ?? '-',
+      ticketTypeId: firstItem?['ticket_type_id']?.toString() ??
+          map['ticket_type_id']?.toString() ??
+          '',
+      paymentId: paymentMap?['id']?.toString(),
+      eventTitle: map['event_title']?.toString() ?? 'Tiket Event ATVENT',
+      ticketTypeName: firstItem?['ticket_name']?.toString() ??
+          map['ticket_type_name']?.toString() ??
+          'Tiket Event',
+      buyerName: map['buyer_name']?.toString() ?? 'Pemesan ATVENT',
       buyerEmail: map['buyer_email']?.toString() ?? '-',
       buyerPhone: map['buyer_phone']?.toString() ?? '-',
-      quantity: (map['quantity'] as num?)?.toInt() ?? 1,
-      unitPrice: (map['unit_price'] as num?)?.toInt() ?? 0,
-      totalAmount: (map['total_amount'] as num?)?.toInt() ??
-          (double.tryParse(map['total_amount']?.toString() ?? '')?.round() ?? 0),
-      paymentProofName: map['payment_proof_name']?.toString(),
-      paymentProofUrl: map['payment_proof_url']?.toString(),
+      quantity: (firstItem?['quantity'] as num?)?.toInt() ??
+          (map['quantity'] as num?)?.toInt() ??
+          1,
+      unitPrice: (firstItem?['price'] as num?)?.toInt() ??
+          (map['unit_price'] as num?)?.toInt() ??
+          0,
+      totalAmount: (map['total_amount'] as num?)?.toInt() ?? 0,
+      paymentProofName: proofName,
+      paymentProofUrl: proofUrl,
       status: OrderStatus.fromString(map['status']?.toString()),
       createdAt: DateTime.tryParse(map['created_at']?.toString() ?? '') ??
           DateTime.now(),
